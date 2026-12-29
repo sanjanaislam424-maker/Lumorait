@@ -1,6 +1,6 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { useState, useEffect } from 'react';
-import { Snowflake, CloudRain, Cloud, Sun, Flame, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Snowflake, CloudRain, Cloud, Sun, Flame, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { useClock, useWeather, greetingKey } from '@/lib/weather';
 import { useApp } from '@/lib/AppContext';
 import { useDailyAiContent } from '@/lib/useDailyAiContent';
@@ -10,7 +10,7 @@ import { useDailyAiContent } from '@/lib/useDailyAiContent';
 export function WeatherHeader() {
   const { t, profile, lang } = useApp();
   const now = useClock();
-  const weather = useWeather();
+  const weather = useWeather(lang);
   const { content: aiContent } = useDailyAiContent();
 
   const [icon, setIcon] = useState(<Sun size={28} />);
@@ -76,8 +76,22 @@ export function WeatherHeader() {
           >
             {icon}
             <div className="text-right">
-              <p className="text-lg font-bold neon-text">{weather.temp}°C</p>
-              <p className="text-xs neon-muted">{t(weather.condition as any)}</p>
+              <p className="text-lg font-bold neon-text">
+                {weather.city ? `${weather.city} • ` : ''}{weather.temp}°C
+              </p>
+              <p className="text-xs neon-muted flex items-center justify-end gap-1">
+                {t(weather.condition as any)}
+                {(weather.stale || !weather.city) && !weather.refreshing && (
+                  <button
+                    onClick={weather.refresh}
+                    className="inline-flex items-center opacity-60 hover:opacity-100 transition"
+                    title={lang === 'bn' ? 'আবার চেষ্টা করো' : 'Retry location & weather'}
+                  >
+                    <RefreshCw size={11} />
+                  </button>
+                )}
+                {weather.refreshing && <RefreshCw size={11} className="animate-spin" />}
+              </p>
             </div>
           </div>
         </div>
