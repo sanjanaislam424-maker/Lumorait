@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Film, Upload, Link2, Wand2, Download, Loader2, KeyRound,
   ExternalLink, Clapperboard, Gauge, CheckCircle2, FileVideo, Settings2,
+  History, Eye, EyeOff, Palette,
 } from 'lucide-react';
 import { supabase, supabaseUrl, supabaseAnonKey } from '@/lib/supabase';
 import { useApp } from '@/lib/AppContext';
@@ -17,6 +18,23 @@ export type ShortsClip = {
   captions: { start: number; end: number; text: string }[];
 };
 
+export type CaptionStyle = {
+  size: 'small' | 'medium' | 'large';
+  bg: 'black' | 'white' | 'yellow' | 'green' | 'none';
+  outline: 'none' | 'light' | 'heavy';
+};
+
+type ExportRow = {
+  id: string;
+  video_title: string;
+  clip_title: string;
+  duration_seconds: number | null;
+  file_size_bytes: number | null;
+  created_at: string;
+};
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 function timeToSeconds(t: string): number {
   const parts = t.split(':').map(Number);
   if (parts.length === 3) return (parts[0] || 0) * 3600 + (parts[1] || 0) * 60 + (parts[2] || 0);
@@ -29,6 +47,12 @@ function fmtDuration(sec: number): string {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function fmtBytes(bytes: number | null): string {
+  if (!bytes || bytes <= 0) return '—';
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function base64ToUint8(b64: string): Uint8Array {
@@ -69,30 +93,49 @@ function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: num
   ctx.closePath();
 }
 
+const CAPTION_SIZES: Record<CaptionStyle['size'], number> = { small: 44, medium: 54, large: 68 };
+const BG_PRESETS: Record<CaptionStyle['bg'], string> = {
+  black: 'rgba(0,0,0,0.65)',
+  white: 'rgba(255,255,255,0.88)',
+  yellow: 'rgba(250,204,21,0.88)',
+  green: 'rgba(34,197,94,0.78)',
+  none: 'rgba(0,0,0,0)',
+};
+const OUTLINE_WIDTHS: Record<CaptionStyle['outline'], number> = { none: 0, light: 4, heavy: 9 };
+
 // Captions render on canvas (PNG overlays) so Bangla conjuncts never break in drawtext.
-function captionToPngBase64(text: string): string {
+function captionToPngBase64(text: string, style: CaptionStyle): string {
+  const fontSize = CAPTION_SIZES[style.size] ?? 54;
+  const lineHeight = Math.round(fontSize * 1.26);
   const width = 1080;
-  const height = 200;
+  const height = 260;
   const cnv = document.createElement('canvas');
   cnv.width = width;
   cnv.height = height;
   const ctx = cnv.getContext('2d');
   if (!ctx) return '';
-  ctx.font = 'bold 54px "Noto Sans Bengali", "Hind Siliguri", "Segoe UI", sans-serif';
+  ctx.font = `bold ${fontSize}px "Noto Sans Bengali", "Hind Siliguri", "Segoe UI", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const lines = wrapText(ctx, text, 940).slice(0, 2);
-  const bgHeight = lines.length * 68 + 30;
+  const lines = wrapText(ctx, text, 930).slice(0, 2);
+  const bgHeight = lines.length * lineHeight + 30;
   const by = height - bgHeight - 6;
-  ctx.fillStyle = 'rgba(0,0,0,0.55)';
-  roundedRect(ctx, 60, by, width - 120, bgHeight, 20);
-  ctx.fill();
-  ctx.lineWidth = 7;
-  ctx.strokeStyle = 'rgba(0,0,0,0.9)';
-  ctx.fillStyle = '#ffffff';
+  const lightBg = style.bg === 'white' || style.bg === 'yellow';
+  if (style.bg !== 'none') {
+    ctx.fillStyle = BG_PRESETS[style.bg] ?? BG_PRESETS.black;
+    roundedRect(ctx, 60, by, width - 120, bgHeight, 20);
+    ctx.fill();
+  }
+  const outlineWidth = OUTLINE_WIDTHS[style.outline] ?? 0;
+  if (outlineWidth > 0) {
+    ctx.lineWidth = outlineWidth;
+    ctx.strokeStyle = lightBg ? 'rgba(255,255,255,0.95)' : 'rgba(0,0,0,0.92)';
+    ctx.lineJoin = 'round';
+  }
+  ctx.fillStyle = lightBg ? '#111827' : '#ffffff';
   lines.forEach((line, li) => {
-    const y = by + 36 + li * 68;
-    ctx.strokeText(line, width / 2, y);
+    const y = by + 36 + li * lineHeight;
+    if (outlineWidth > 0) ctx.strokeText(line, width / 2, y);
     ctx.fillText(line, width / 2, y);
   });
   return cnv.toDataURL('image/png').split(',')[1] ?? '';
@@ -149,6 +192,7 @@ export function ShortsEditor() {
   const limit = profile?.generation_limit ?? 3;
   const used = profile?.generations_used ?? 0;
 
+  const [subTab, setSubTab] = useState<'editor' | 'history'>('editor');
   const [file, setFile] = useState<File | null>(null);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [videoUrl, setVideoUrl] = useState('');
@@ -157,8 +201,13 @@ export function ShortsEditor() {
   const [clips, setClips] = useState<ShortsClip[]>([]);
   const [exportingIndex, setExportingIndex] = useState<number | null>(null);
   const [exportProgress, setExportProgress] = useState(0);
+  const [captionStyle, setCaptionStyle] = useState<CaptionStyle>({ size: 'medium', bg: 'black', outline: 'heavy' });
+  const [historyRows, setHistoryRows] = useState<ExportRow[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [keyModalOpen, setKeyModalOpen] = useState(false);
+  const [keyEmail, setKeyEmail] = useState('');
   const [keyInput, setKeyInput] = useState('');
+  const [showKey, setShowKey] = useState(false);
   const [keySubmitting, setKeySubmitting] = useState(false);
   const [keyError, setKeyError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -170,6 +219,21 @@ export function ShortsEditor() {
   useEffect(() => {
     return () => { if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [objectUrl]);
+
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    const { data } = await supabase
+      .from('shorts_export_history')
+      .select('id, video_title, clip_title, duration_seconds, file_size_bytes, created_at')
+      .order('created_at', { ascending: false })
+      .limit(100);
+    setHistoryRows((data as ExportRow[]) || []);
+    setHistoryLoading(false);
+  }, []);
+
+  useEffect(() => {
+    if (unlocked && subTab === 'history') loadHistory();
+  }, [unlocked, subTab, loadHistory]);
 
   const pickFile = (f: File | null) => {
     if (!f) return;
@@ -249,7 +313,12 @@ export function ShortsEditor() {
   };
 
   const submitKey = async () => {
-    if (!keyInput.trim() || keySubmitting) return;
+    const email = keyEmail.trim();
+    if (!email || !keyInput.trim() || keySubmitting) return;
+    if (!EMAIL_RE.test(email)) {
+      setKeyError(lang === 'bn' ? 'সঠিক ইমেইল ঠিকানা দাও।' : 'Enter a valid email address.');
+      return;
+    }
     const token = await getAccessToken();
     if (!token) {
       setKeyError(lang === 'bn' ? 'আবার লগইন করো।' : 'Please sign in again.');
@@ -261,7 +330,7 @@ export function ShortsEditor() {
       const res = await fetch(`${supabaseUrl}/functions/v1/shorts-test-and-save-key`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, Apikey: supabaseAnonKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apiKey: keyInput.trim() }),
+        body: JSON.stringify({ apiKey: keyInput.trim(), apiKeyEmail: email }),
       });
       const body = await res.json().catch(() => null);
       if (!body?.ok) {
@@ -271,6 +340,7 @@ export function ShortsEditor() {
       await refreshProfileSafe();
       setKeyModalOpen(false);
       setKeyInput('');
+      setKeyEmail('');
       notify(lang === 'bn' ? 'কী সংরক্ষিত — এডিটর আনলক!' : 'Key saved — editor unlocked!', 'success');
     } catch {
       setKeyError(lang === 'bn' ? 'নেটওয়ার্ক সমস্যা — আবার চেষ্টা করো।' : 'Network error — try again.');
@@ -335,7 +405,7 @@ export function ShortsEditor() {
       for (let i = 0; i < caps.length; i++) {
         const cap = caps[i];
         if (!cap?.text?.trim()) continue;
-        const pngB64 = captionToPngBase64(cap.text);
+        const pngB64 = captionToPngBase64(cap.text, captionStyle);
         if (!pngB64) continue;
         const fname = `cap${i}.png`;
         await ffmpeg.writeFile(fname, base64ToUint8(pngB64));
@@ -394,6 +464,16 @@ export function ShortsEditor() {
       for (const fname of written) await ffmpeg.deleteFile(fname).catch(() => undefined);
       if (showWatermark) await ffmpeg.deleteFile('wm.png').catch(() => undefined);
 
+      // Log the export (non-fatal if it fails).
+      try {
+        await supabase.from('shorts_export_history').insert({
+          video_title: file.name,
+          clip_title: clip.title || `Short #${index + 1}`,
+          duration_seconds: duration,
+          file_size_bytes: blob.size,
+        });
+      } catch { /* history logging is best-effort */ }
+
       notify(lang === 'bn' ? 'এক্সপোর্ট সম্পন্ন!' : 'Export complete!', 'success');
     } catch (err) {
       console.error('export failed', err);
@@ -403,6 +483,53 @@ export function ShortsEditor() {
       setExportProgress(0);
     }
   };
+
+  const keyForm = (compact: boolean) => (
+    <div className={compact ? 'space-y-3' : 'max-w-md mx-auto space-y-3 text-left'}>
+      <div>
+        <label className="text-xs text-slate-400 block mb-1">
+          {lang === 'bn' ? 'এই কী-এর ইমেইল (Google/Gmail)' : 'Email of this API key (Google/Gmail)'}
+        </label>
+        <input
+          type="email"
+          value={keyEmail}
+          onChange={(e) => setKeyEmail(e.target.value)}
+          placeholder="example@gmail.com"
+          autoComplete="email"
+          className="w-full bg-slate-700 border border-white/10 rounded-xl px-3 py-2.5 text-white text-sm outline-none focus:border-amber-400/50"
+        />
+      </div>
+      <div>
+        <label className="text-xs text-slate-400 block mb-1">{lang === 'bn' ? 'Gemini API কী' : 'Gemini API key'}</label>
+        <div className="relative">
+          <input
+            type={showKey ? 'text' : 'password'}
+            value={keyInput}
+            onChange={(e) => setKeyInput(e.target.value)}
+            placeholder="AIza..."
+            autoComplete="off"
+            className="w-full bg-slate-700 border border-white/10 rounded-xl px-3 py-2.5 pr-12 text-white text-sm outline-none focus:border-amber-400/50"
+          />
+          <button
+            type="button"
+            onClick={() => setShowKey((s) => !s)}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition"
+            aria-label={showKey ? 'Hide key' : 'Show key'}
+          >
+            {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
+          </button>
+        </div>
+      </div>
+      {keyError && (
+        <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">{keyError}</p>
+      )}
+      <Button className="w-full" disabled={!keyEmail.trim() || !keyInput.trim() || keySubmitting} onClick={submitKey}>
+        {keySubmitting
+          ? <><Loader2 size={16} className="animate-spin" /> {lang === 'bn' ? 'যাচাই হচ্ছে...' : 'Testing...'}</>
+          : <><CheckCircle2 size={16} /> {lang === 'bn' ? 'সাবমিট করো' : 'Submit key'}</>}
+      </Button>
+    </div>
+  );
 
   // ---------- KEY GATE ----------
   if (!unlocked) {
@@ -419,8 +546,8 @@ export function ShortsEditor() {
             </h2>
             <p className="text-sm text-slate-400 leading-relaxed mb-4 max-w-md mx-auto">
               {lang === 'bn'
-                ? 'এডিটর চালাতে একটি ফ্রি Gemini API কী পুলে যোগ করতে হবে। কী কখনো ব্রাউজারে দেখা যায় না — শুধু সার্ভার ব্যবহার করে।'
-                : 'Add a free Gemini API key to the shared pool to power the editor. Keys stay server-side and are never exposed in the browser.'}
+                ? 'এডিটর চালাতে একটি ফ্রি Gemini API কী পুলে যোগ করতে হবে — কী-এর সাথে তার Gmail ঠিকানাও দাও। কী কখনো ব্রাউজারে দেখা যায় না।'
+                : 'Add a free Gemini API key to the shared pool to power the editor — include the Gmail address the key was created with. Keys are never exposed in the browser.'}
             </p>
             <a
               href="https://aistudio.google.com"
@@ -431,29 +558,65 @@ export function ShortsEditor() {
               {lang === 'bn' ? 'Google AI Studio থেকে ফ্রি কী নাও' : 'Get a free key at Google AI Studio'}
               <ExternalLink size={14} />
             </a>
-            <div className="max-w-md mx-auto space-y-3 text-left">
-              <label className="text-xs text-slate-400 block">{lang === 'bn' ? 'Gemini API কী' : 'Gemini API key'}</label>
-              <input
-                value={keyInput}
-                onChange={(e) => setKeyInput(e.target.value)}
-                placeholder="AIza..."
-                className="w-full bg-slate-700 border border-white/10 rounded-xl px-3 py-2.5 text-white text-sm outline-none focus:border-amber-400/50"
-              />
-              {keyError && (
-                <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">{keyError}</p>
-              )}
-              <Button className="w-full" disabled={!keyInput.trim() || keySubmitting} onClick={submitKey}>
-                {keySubmitting
-                  ? <><Loader2 size={16} className="animate-spin" /> {lang === 'bn' ? 'যাচাই হচ্ছে...' : 'Testing...'}</>
-                  : <><CheckCircle2 size={16} /> {lang === 'bn' ? 'সাবমিট করো' : 'Submit key'}</>}
-              </Button>
-              <p className="text-[11px] text-slate-500">
-                {lang === 'bn'
-                  ? 'একাধিক কী দিতে পারো — আনলকের পর এডিটরে "আরেকটি কী যোগ করো"।'
-                  : 'You can submit multiple keys — use "Add another API key" in the editor after unlocking.'}
-              </p>
-            </div>
+            {keyForm(false)}
+            <p className="text-[11px] text-slate-500 max-w-md mx-auto mt-3 text-left">
+              {lang === 'bn'
+                ? 'একাধিক কী দিতে পারো — আনলকের পর এডিটরে "আরেকটি কী যোগ করো"।'
+                : 'You can submit multiple keys — use "Add another API key" in the editor after unlocking.'}
+            </p>
           </div>
+        </Card>
+      </div>
+    );
+  }
+
+  // ---------- HISTORY TAB ----------
+  if (subTab === 'history') {
+    return (
+      <div className="space-y-4">
+        <Header lang={lang} used={used} limit={limit} planLabel={planLabel} />
+        <div className="flex gap-2">
+          <button onClick={() => setSubTab('editor')} className="px-4 py-2 rounded-xl text-xs font-medium bg-slate-800 text-slate-300">
+            {lang === 'bn' ? 'এডিটর' : 'Editor'}
+          </button>
+          <button onClick={() => setSubTab('history')} className="px-4 py-2 rounded-xl text-xs font-medium bg-amber-500 text-white flex items-center gap-1.5">
+            <History size={14} /> {lang === 'bn' ? 'এক্সপোর্ট হিস্টোরি' : 'Export History'}
+          </button>
+        </div>
+        <Card>
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="font-semibold text-white">{lang === 'bn' ? 'আগের ডাউনলোড' : 'Previously downloaded clips'}</h3>
+            <Button variant="ghost" className="text-xs" onClick={loadHistory} disabled={historyLoading}>
+              {historyLoading ? <Loader2 size={14} className="animate-spin" /> : <History size={14} />}
+            </Button>
+          </div>
+          {historyLoading && historyRows.length === 0 ? (
+            <p className="text-sm text-slate-400 py-6 text-center">{lang === 'bn' ? 'লোড হচ্ছে...' : 'Loading...'}</p>
+          ) : historyRows.length === 0 ? (
+            <p className="text-sm text-slate-400 py-6 text-center">
+              {lang === 'bn' ? 'এখনো কোনো এক্সপোর্ট নেই — প্রথম শর্ট ডাউনলোড করো!' : 'No exports yet — download your first short!'}
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {historyRows.map((row) => (
+                <div key={row.id} className="bg-slate-800/50 border border-white/10 rounded-xl p-3 flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-lg bg-amber-500/15 flex items-center justify-center shrink-0">
+                    <FileVideo size={16} className="text-amber-400" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm text-white font-medium truncate">{row.clip_title}</p>
+                    <p className="text-xs text-slate-500 truncate">{lang === 'bn' ? 'উৎস' : 'From'}: {row.video_title}</p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="text-xs text-slate-300">{new Date(row.created_at).toLocaleDateString()}</p>
+                    <p className="text-[11px] text-slate-500">
+                      {row.duration_seconds ? fmtDuration(row.duration_seconds) : ''} {row.file_size_bytes ? `• ${fmtBytes(row.file_size_bytes)}` : ''}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </Card>
       </div>
     );
@@ -463,6 +626,14 @@ export function ShortsEditor() {
   return (
     <div className="space-y-4">
       <Header lang={lang} used={used} limit={limit} planLabel={planLabel} />
+      <div className="flex gap-2">
+        <button onClick={() => setSubTab('editor')} className="px-4 py-2 rounded-xl text-xs font-medium bg-amber-500 text-white">
+          {lang === 'bn' ? 'এডিটর' : 'Editor'}
+        </button>
+        <button onClick={() => setSubTab('history')} className="px-4 py-2 rounded-xl text-xs font-medium bg-slate-800 text-slate-300 flex items-center gap-1.5">
+          <History size={14} /> {lang === 'bn' ? 'এক্সপোর্ট হিস্টোরি' : 'Export History'}
+        </button>
+      </div>
 
       <Card>
         <div className="flex items-center gap-2 mb-3">
@@ -527,6 +698,67 @@ export function ShortsEditor() {
         )}
       </Card>
 
+      {/* Caption style options */}
+      <Card>
+        <div className="flex items-center gap-2 mb-3">
+          <Palette size={18} className="text-amber-400" />
+          <h3 className="font-semibold text-white">{lang === 'bn' ? 'ক্যাপশন স্টাইল' : 'Caption style'}</h3>
+          <span className="text-[11px] text-slate-500">{lang === 'bn' ? '— সব ক্লিপের এক্সপোর্টে প্রযোজ্য' : '— applies to all clip exports'}</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label className="text-[10px] text-slate-400 block mb-1">{lang === 'bn' ? 'ফন্ট সাইজ' : 'Font size'}</label>
+            <div className="flex gap-1">
+              {(['small', 'medium', 'large'] as const).map((s) => (
+                <button
+                  key={s}
+                  onClick={() => setCaptionStyle((p) => ({ ...p, size: s }))}
+                  className={`flex-1 px-2 py-1.5 rounded-lg text-[11px] font-medium transition ${
+                    captionStyle.size === s ? 'bg-amber-500 text-white' : 'bg-slate-700 text-slate-300'
+                  }`}
+                >
+                  {s === 'small' ? (lang === 'bn' ? 'ছোট' : 'Small') : s === 'medium' ? (lang === 'bn' ? 'মধ্যম' : 'Medium') : (lang === 'bn' ? 'বড়' : 'Large')}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className="text-[10px] text-slate-400 block mb-1">{lang === 'bn' ? 'ব্যাকগ্রাউন্ড বক্স' : 'Background box'}</label>
+            <div className="flex gap-1">
+              {([
+                ['black', '#000000'], ['white', '#ffffff'], ['yellow', '#facc15'], ['green', '#22c55e'], ['none', 'transparent'],
+              ] as const).map(([key, color]) => (
+                <button
+                  key={key}
+                  onClick={() => setCaptionStyle((p) => ({ ...p, bg: key }))}
+                  aria-label={`Background: ${key}`}
+                  className={`flex-1 h-7 rounded-lg border-2 transition ${
+                    captionStyle.bg === key ? 'border-amber-400 scale-105' : 'border-white/20'
+                  }`}
+                  style={{ background: color === 'transparent' ? 'repeating-conic-gradient(#555 0% 25%, #333 0% 50%) 50% / 8px 8px' : color }}
+                />
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className="text-[10px] text-slate-400 block mb-1">{lang === 'bn' ? 'টেক্সট আউটলাইন' : 'Text outline'}</label>
+            <div className="flex gap-1">
+              {(['none', 'light', 'heavy'] as const).map((o) => (
+                <button
+                  key={o}
+                  onClick={() => setCaptionStyle((p) => ({ ...p, outline: o }))}
+                  className={`flex-1 px-2 py-1.5 rounded-lg text-[11px] font-medium transition ${
+                    captionStyle.outline === o ? 'bg-amber-500 text-white' : 'bg-slate-700 text-slate-300'
+                  }`}
+                >
+                  {o === 'none' ? (lang === 'bn' ? 'নেই' : 'None') : o === 'light' ? (lang === 'bn' ? 'হালকা' : 'Light') : (lang === 'bn' ? 'মোটা' : 'Heavy')}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </Card>
+
       {clips.length > 0 && (
         <Card>
           <div className="flex items-center gap-2 mb-3">
@@ -562,23 +794,10 @@ export function ShortsEditor() {
       </Card>
 
       <Modal open={keyModalOpen} onClose={() => setKeyModalOpen(false)} title={lang === 'bn' ? 'API কী যোগ করো' : 'Add API key'}>
-        <div className="space-y-3">
-          <input
-            value={keyInput}
-            onChange={(e) => setKeyInput(e.target.value)}
-            placeholder="AIza..."
-            className="w-full bg-slate-700 border border-white/10 rounded-xl px-3 py-2.5 text-white text-sm outline-none focus:border-amber-400/50"
-          />
-          {keyError && <p className="text-xs text-red-400">{keyError}</p>}
-          <Button className="w-full" disabled={!keyInput.trim() || keySubmitting} onClick={submitKey}>
-            {keySubmitting
-              ? <><Loader2 size={16} className="animate-spin" /> {lang === 'bn' ? 'যাচাই হচ্ছে...' : 'Testing...'}</>
-              : (lang === 'bn' ? 'সাবমিট করো' : 'Submit key')}
-          </Button>
-          <p className="text-[11px] text-slate-500">
-            {lang === 'bn' ? 'কী ডিলিট করা যায় না — শুধু অ্যাডমিন পারে।' : 'Keys cannot be deleted by users — admin only.'}
-          </p>
-        </div>
+        {keyForm(true)}
+        <p className="text-[11px] text-slate-500 mt-3">
+          {lang === 'bn' ? 'কী ডিলিট করা যায় না — শুধু অ্যাডমিন পারে।' : 'Keys cannot be deleted by users — admin only.'}
+        </p>
       </Modal>
     </div>
   );

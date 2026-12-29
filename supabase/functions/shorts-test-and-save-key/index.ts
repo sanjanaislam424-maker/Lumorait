@@ -4,7 +4,12 @@ import { corsHeaders, jsonResponse } from "../_shared/gemini.ts";
 // Tests a Gemini key with a lightweight request; on success stores it in the
 // shared `shorts_api_keys` pool and flips `editor_unlocked` on the submitter's
 // profile. Uses the user's own JWT (not service role) so RLS governs writes.
+//
+// Body: { apiKey: string, apiKeyEmail: string } — apiKeyEmail is the
+// Google/Gmail address that owns the key (required, validated). The submitter's
+// own app identity is stored separately as added_by_user_id / added_by_email.
 const TIMEOUT_MS = 20_000;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function getAuthed(req: Request) {
   const auth = req.headers.get("Authorization") ?? "";
@@ -66,11 +71,15 @@ Deno.serve(async (req: Request) => {
     const user = userData?.user;
     if (!user) return jsonResponse({ ok: false, message: "Not signed in" }, 401);
 
-    const { apiKey } = await req.json();
+    const { apiKey, apiKeyEmail } = await req.json();
     if (!apiKey || typeof apiKey !== "string" || !apiKey.trim()) {
       return jsonResponse({ ok: false, message: "No API key provided" }, 400);
     }
+    if (!apiKeyEmail || typeof apiKeyEmail !== "string" || !EMAIL_RE.test(apiKeyEmail.trim())) {
+      return jsonResponse({ ok: false, message: "A valid email for this API key is required" }, 400);
+    }
     const key = apiKey.trim();
+    const keyEmail = apiKeyEmail.trim().toLowerCase();
 
     const test = await testKey(key);
     if (!test.ok) {
@@ -94,6 +103,7 @@ Deno.serve(async (req: Request) => {
     // RLS pin: added_by_user_id must equal auth.uid() — set server-side.
     const { error: insertError } = await db.from("shorts_api_keys").insert({
       api_key: key,
+      api_key_email: keyEmail,
       added_by_user_id: user.id,
       added_by_email: email,
     });
