@@ -2,12 +2,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Film, Upload, Link2, Wand2, Download, Loader2, KeyRound,
   ExternalLink, Clapperboard, Gauge, CheckCircle2, FileVideo, Settings2,
-  History, Eye, EyeOff, Palette,
+  History, Eye, EyeOff, Palette, Sparkles, Type,
 } from 'lucide-react';
 import { supabase, supabaseUrl, supabaseAnonKey } from '@/lib/supabase';
 import { useApp } from '@/lib/AppContext';
 import { Card, Button, Modal } from '@/components/ui';
 import { useToast } from '@/components/Toast';
+import { CaptionStudioPanel } from '@/components/CaptionStudioPanel';
+import {
+  BUILTIN_FONTS, DEFAULT_STUDIO, VISUAL_STYLES, ENTRANCE_ANIMATIONS,
+  ensureFontReady, registerCustomFont, renderCaptionFrame,
+  type CaptionStudioConfig, type CustomFont, type VisualStyleId, type AnimationId, type CaptionLang,
+} from '@/lib/captionStudio';
 
 const VIDEO_FETCH_API_URL = (import.meta.env.VITE_VIDEO_FETCH_API_URL as string | undefined) ?? '';
 
@@ -16,12 +22,6 @@ export type ShortsClip = {
   start_time: string;
   end_time: string;
   captions: { start: number; end: number; text: string }[];
-};
-
-export type CaptionStyle = {
-  size: 'small' | 'medium' | 'large';
-  bg: 'black' | 'white' | 'yellow' | 'green' | 'none';
-  outline: 'none' | 'light' | 'heavy';
 };
 
 type ExportRow = {
@@ -62,24 +62,7 @@ function base64ToUint8(b64: string): Uint8Array {
   return arr;
 }
 
-function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
-  const words = text.split(/\s+/);
-  const lines: string[] = [];
-  let line = '';
-  for (const w of words) {
-    const candidate = line ? `${line} ${w}` : w;
-    if (ctx.measureText(candidate).width > maxWidth && line) {
-      lines.push(line);
-      line = w;
-    } else {
-      line = candidate;
-    }
-  }
-  if (line) lines.push(line);
-  return lines;
-}
-
-function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+function roundedRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.lineTo(x + w - r, y);
@@ -93,54 +76,6 @@ function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: num
   ctx.closePath();
 }
 
-const CAPTION_SIZES: Record<CaptionStyle['size'], number> = { small: 44, medium: 54, large: 68 };
-const BG_PRESETS: Record<CaptionStyle['bg'], string> = {
-  black: 'rgba(0,0,0,0.65)',
-  white: 'rgba(255,255,255,0.88)',
-  yellow: 'rgba(250,204,21,0.88)',
-  green: 'rgba(34,197,94,0.78)',
-  none: 'rgba(0,0,0,0)',
-};
-const OUTLINE_WIDTHS: Record<CaptionStyle['outline'], number> = { none: 0, light: 4, heavy: 9 };
-
-// Captions render on canvas (PNG overlays) so Bangla conjuncts never break in drawtext.
-function captionToPngBase64(text: string, style: CaptionStyle): string {
-  const fontSize = CAPTION_SIZES[style.size] ?? 54;
-  const lineHeight = Math.round(fontSize * 1.26);
-  const width = 1080;
-  const height = 260;
-  const cnv = document.createElement('canvas');
-  cnv.width = width;
-  cnv.height = height;
-  const ctx = cnv.getContext('2d');
-  if (!ctx) return '';
-  ctx.font = `bold ${fontSize}px "Noto Sans Bengali", "Hind Siliguri", "Segoe UI", sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const lines = wrapText(ctx, text, 930).slice(0, 2);
-  const bgHeight = lines.length * lineHeight + 30;
-  const by = height - bgHeight - 6;
-  const lightBg = style.bg === 'white' || style.bg === 'yellow';
-  if (style.bg !== 'none') {
-    ctx.fillStyle = BG_PRESETS[style.bg] ?? BG_PRESETS.black;
-    roundedRect(ctx, 60, by, width - 120, bgHeight, 20);
-    ctx.fill();
-  }
-  const outlineWidth = OUTLINE_WIDTHS[style.outline] ?? 0;
-  if (outlineWidth > 0) {
-    ctx.lineWidth = outlineWidth;
-    ctx.strokeStyle = lightBg ? 'rgba(255,255,255,0.95)' : 'rgba(0,0,0,0.92)';
-    ctx.lineJoin = 'round';
-  }
-  ctx.fillStyle = lightBg ? '#111827' : '#ffffff';
-  lines.forEach((line, li) => {
-    const y = by + 36 + li * lineHeight;
-    if (outlineWidth > 0) ctx.strokeText(line, width / 2, y);
-    ctx.fillText(line, width / 2, y);
-  });
-  return cnv.toDataURL('image/png').split(',')[1] ?? '';
-}
-
 function watermarkToPngBase64(): string {
   const cnv = document.createElement('canvas');
   cnv.width = 300;
@@ -151,7 +86,7 @@ function watermarkToPngBase64(): string {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  roundedRect(ctx, 0, 8, 300, 48, 24);
+  roundedRectPath(ctx, 0, 8, 300, 48, 24);
   ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,0.92)';
   ctx.fillText('lumorait', 150, 33);
@@ -183,6 +118,15 @@ async function getAccessToken(): Promise<string | null> {
   return data.session?.access_token ?? null;
 }
 
+function resolveFont(config: CaptionStudioConfig, customFonts: CustomFont[]): { family: string; weight: string } {
+  if (config.fontId.startsWith('custom:')) {
+    const f = customFonts.find((c) => c.id === config.fontId);
+    return { family: f ? f.family.replace(/"/g, '') : 'sans-serif', weight: '700' };
+  }
+  const f = BUILTIN_FONTS.find((b) => b.id === config.fontId);
+  return { family: f ? f.family.replace(/"/g, '') : 'sans-serif', weight: f?.weight ?? '700' };
+}
+
 export function ShortsEditor() {
   const { profile, refreshProfile, lang } = useApp();
   const { notify } = useToast();
@@ -201,7 +145,17 @@ export function ShortsEditor() {
   const [clips, setClips] = useState<ShortsClip[]>([]);
   const [exportingIndex, setExportingIndex] = useState<number | null>(null);
   const [exportProgress, setExportProgress] = useState(0);
-  const [captionStyle, setCaptionStyle] = useState<CaptionStyle>({ size: 'medium', bg: 'black', outline: 'heavy' });
+
+  const [studio, setStudio] = useState<CaptionStudioConfig>(DEFAULT_STUDIO);
+  const [customFonts, setCustomFonts] = useState<CustomFont[]>([]);
+  const [styleMatched, setStyleMatched] = useState(false);
+
+  // Reference video state
+  const [refFile, setRefFile] = useState<File | null>(null);
+  const [refUrl, setRefUrl] = useState<string | null>(null);
+  const [refAnalyzing, setRefAnalyzing] = useState(false);
+  const refInputRef = useRef<HTMLInputElement>(null);
+
   const [historyRows, setHistoryRows] = useState<ExportRow[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [keyModalOpen, setKeyModalOpen] = useState(false);
@@ -212,6 +166,12 @@ export function ShortsEditor() {
   const [keyError, setKeyError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Keep the active font loaded whenever it changes so canvas renders immediately.
+  useEffect(() => {
+    const { family, weight } = resolveFont(studio, customFonts);
+    ensureFontReady(family, weight);
+  }, [studio.fontId, customFonts, studio]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const refreshProfileSafe = useCallback(async () => {
     try { await refreshProfile(); } catch { /* non-fatal */ }
   }, [refreshProfile]);
@@ -219,6 +179,10 @@ export function ShortsEditor() {
   useEffect(() => {
     return () => { if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [objectUrl]);
+
+  useEffect(() => {
+    return () => { if (refUrl) URL.revokeObjectURL(refUrl); };
+  }, [refUrl]);
 
   const loadHistory = useCallback(async () => {
     setHistoryLoading(true);
@@ -250,6 +214,22 @@ export function ShortsEditor() {
     if (objectUrl) URL.revokeObjectURL(objectUrl);
     setObjectUrl(URL.createObjectURL(f));
     setVideoDuration(0);
+  };
+
+  const pickRefFile = (f: File | null) => {
+    if (!f) return;
+    if (!f.type.startsWith('video/') && !/\.(mp4|mov|webm)$/i.test(f.name)) {
+      notify(lang === 'bn' ? 'রেফারেন্স ভিডিও MP4/MOV/WEBM হতে হবে।' : 'Reference video must be MP4/MOV/WEBM.', 'error');
+      return;
+    }
+    if (f.size > 100 * 1024 * 1024) {
+      notify(lang === 'bn' ? 'রেফারেন্স ভিডিও খুব বড়।' : 'Reference video is too large.', 'error');
+      return;
+    }
+    setStyleMatched(false);
+    setRefFile(f);
+    if (refUrl) URL.revokeObjectURL(refUrl);
+    setRefUrl(URL.createObjectURL(f));
   };
 
   const analyze = async () => {
@@ -312,6 +292,84 @@ export function ShortsEditor() {
     }
   };
 
+  const analyzeRefStyle = async () => {
+    if (!refFile || refAnalyzing) return;
+    if (refFile.size > 40 * 1024 * 1024) {
+      notify(lang === 'bn' ? 'রেফারেন্স ভিডিও ৪০ MB এর কম হতে হবে।' : 'Reference video must be under 40 MB.', 'error');
+      return;
+    }
+    const token = await getAccessToken();
+    if (!token) {
+      notify(lang === 'bn' ? 'আবার লগইন করো।' : 'Please sign in again.', 'error');
+      return;
+    }
+    setRefAnalyzing(true);
+    try {
+      const buf = await refFile.arrayBuffer();
+      let binary = '';
+      const bytes = new Uint8Array(buf);
+      const CHUNK = 0x8000;
+      for (let i = 0; i < bytes.length; i += CHUNK) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+      }
+      const res = await fetch(`${supabaseUrl}/functions/v1/shorts-analyze-style`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Apikey: supabaseAnonKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          videoBase64: btoa(binary),
+          mimeType: refFile.type || 'video/mp4',
+        }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !body?.ok || !body?.style) {
+        notify(body?.message || `Style analysis failed (HTTP ${res.status})`, 'error');
+        return;
+      }
+      const s = body.style;
+      const fontOk = s.matched_font && BUILTIN_FONTS.some((f) => f.id === s.matched_font);
+      const styleOk = s.matched_visual_style && VISUAL_STYLES.some((v) => v.id === s.matched_visual_style);
+      const animOk = s.matched_animation && ENTRANCE_ANIMATIONS.some((a) => a.id === s.matched_animation);
+      setStudio((prev) => ({
+        ...prev,
+        lang: (s.matched_language === 'en' ? 'en' : 'bn') as CaptionLang,
+        fontId: fontOk ? s.matched_font : prev.fontId,
+        visualStyle: (styleOk ? s.matched_visual_style : prev.visualStyle) as VisualStyleId,
+        animation: (animOk ? s.matched_animation : prev.animation) as AnimationId,
+        primaryColor: typeof s.primary_color === 'string' && /^#[0-9a-fA-F]{6}$/.test(s.primary_color) ? s.primary_color : prev.primaryColor,
+        highlightColor: typeof s.highlight_color === 'string' && /^#[0-9a-fA-F]{6}$/.test(s.highlight_color) ? s.highlight_color : prev.highlightColor,
+        backgroundBox: typeof s.background_color === 'string' && s.background_color.toLowerCase() !== 'none' && s.background_color !== '',
+        backgroundColor: typeof s.background_color === 'string' && /^#[0-9a-fA-F]{6}$/.test(s.background_color) ? `${s.background_color}b3` : prev.backgroundColor,
+        position: (['top', 'center', 'bottom'].includes(s.caption_position) ? s.caption_position : prev.position) as CaptionStudioConfig['position'],
+        wordsPerLine: Number.isFinite(s.words_per_line) ? Math.min(6, Math.max(2, Math.round(s.words_per_line))) : prev.wordsPerLine,
+      }));
+      setStyleMatched(true);
+      notify(
+        lang === 'bn' ? `স্টাইল ম্যাচ হয়েছে: ${s.summary || ''}` : `Style matched: ${s.summary || ''}`,
+        'success'
+      );
+    } catch {
+      notify(lang === 'bn' ? 'স্টাইল বিশ্লেষণ ব্যর্থ।' : 'Style analysis failed.', 'error');
+    } finally {
+      setRefAnalyzing(false);
+    }
+  };
+
+  const uploadFont = async (f: File) => {
+    try {
+      const isBengali = /[\u0980-\u09FF]/.test(f.name) || studio.lang === 'bn';
+      const registered = await registerCustomFont(f, isBengali ? 'bn' : 'en');
+      setCustomFonts((prev) => [...prev, registered]);
+      setStudio((p) => ({ ...p, fontId: registered.id }));
+      notify(lang === 'bn' ? `ফন্ট লোড হয়েছে: ${registered.label}` : `Font loaded: ${registered.label}`, 'success');
+    } catch {
+      notify(lang === 'bn' ? 'ফন্ট ফাইল লোড করা যায়নি।' : 'Could not load that font file.', 'error');
+    }
+  };
+
   const submitKey = async () => {
     const email = keyEmail.trim();
     if (!email || !keyInput.trim() || keySubmitting) return;
@@ -363,6 +421,8 @@ export function ShortsEditor() {
     notify(lang === 'bn' ? 'লিংক ইমপোর্ট শীঘ্রই আসছে।' : 'URL import coming soon.', 'info');
   };
 
+  // Frame-accurate export: renders each caption overlay PNG via the Caption
+  // Studio renderer (canvas), then composites with FFmpeg.wasm.
   const exportClip = async (clip: ShortsClip, index: number) => {
     if (!file || exportingIndex !== null) return;
     setExportingIndex(index);
@@ -379,8 +439,11 @@ export function ShortsEditor() {
       const end = timeToSeconds(clip.end_time);
       const duration = Math.max(1, end - start);
       const showWatermark = tier !== 'vip';
+      const { family, weight } = resolveFont(studio, customFonts);
 
-      // Overlay inputs: [0] = video, then watermark and caption PNGs.
+      // Ensure the active font is ready before canvas rendering.
+      await ensureFontReady(family, weight);
+
       const extraInputs: string[] = [];
       const chains: string[] = [];
       let prev = 'base';
@@ -400,22 +463,43 @@ export function ShortsEditor() {
         }
       }
 
+      // One PNG per caption: full-frame 1080x1920 with the animated caption
+      // baked at its "settled" appearance (entrance animations play in the
+      // preview; export composites the settled state for reliability).
       const caps = clip.captions.slice(0, 40);
       const written: string[] = [];
       for (let i = 0; i < caps.length; i++) {
         const cap = caps[i];
         if (!cap?.text?.trim()) continue;
-        const pngB64 = captionToPngBase64(cap.text, captionStyle);
-        if (!pngB64) continue;
+        const cnv = document.createElement('canvas');
+        cnv.width = 1080;
+        cnv.height = 1920;
+        const ctx = cnv.getContext('2d');
+        if (!ctx) continue;
+        const mid = (cap.start + cap.end) / 2;
+        const drew = renderCaptionFrame(ctx, {
+          text: cap.text,
+          start: cap.start,
+          end: cap.end,
+          now: mid,
+          config: studio,
+          fontCssFamily: family,
+          fontWeight: weight,
+          canvasWidth: 1080,
+          canvasHeight: 1920,
+        });
+        if (!drew) continue;
+        const b64 = cnv.toDataURL('image/png').split(',')[1] ?? '';
+        if (!b64) continue;
         const fname = `cap${i}.png`;
-        await ffmpeg.writeFile(fname, base64ToUint8(pngB64));
+        await ffmpeg.writeFile(fname, base64ToUint8(b64));
         written.push(fname);
         inputIdx += 1;
-        const from = Math.max(0, (cap.start || 0) - start);
-        const to = Math.max(from + 0.1, (cap.end || cap.start || 0) - start);
+        const from = Math.max(0, (cap.start || 0) - 0);
+        const to = Math.max(from + 0.1, (cap.end || cap.start || 0) - 0);
         const next = `v${inputIdx}`;
         chains.push(
-          `[${prev}][${inputIdx}:v]overlay=(main_w-overlay_w)/2:main_h-overlay_h-120:enable='between(t,${from.toFixed(2)},${to.toFixed(2)})'[${next}]`
+          `[${prev}][${inputIdx}:v]overlay=0:0:enable='between(t,${from.toFixed(2)},${to.toFixed(2)})'[${next}]`
         );
         prev = next;
       }
@@ -662,6 +746,50 @@ export function ShortsEditor() {
           />
         </div>
 
+        {/* Reference style video upload (optional) */}
+        <div className="mt-3 border border-white/10 rounded-2xl p-3 bg-slate-800/40">
+          <div className="flex items-center gap-2 mb-2">
+            <Sparkles size={15} className="text-amber-400" />
+            <p className="text-xs font-medium text-slate-200">
+              {lang === 'bn' ? 'রেফারেন্স ভিডিও থেকে স্টাইল ম্যাচ (ঐচ্ছিক, সর্বোচ্চ ৪৫ সেকেন্ড)' : 'Match Style from Reference Video (Optional, max 45s)'}
+            </p>
+          </div>
+          {!refUrl ? (
+            <button
+              onClick={() => refInputRef.current?.click()}
+              className="w-full border border-dashed border-white/15 rounded-xl py-4 text-xs text-slate-400 hover:border-amber-400/40 transition"
+            >
+              {lang === 'bn' ? 'রেফারেন্স ভিডিও আপলোড করো' : 'Upload a reference video'}
+            </button>
+          ) : (
+            <div className="space-y-2">
+              <video src={refUrl} controls className="w-full max-h-44 rounded-xl bg-black" />
+              <Button
+                className="w-full"
+                variant="ghost"
+                disabled={refAnalyzing}
+                onClick={analyzeRefStyle}
+              >
+                {refAnalyzing
+                  ? <><Loader2 size={14} className="animate-spin" /> {lang === 'bn' ? 'স্টাইল বিশ্লেষণ হচ্ছে...' : 'Analyzing style...'}</>
+                  : <><Sparkles size={14} /> {lang === 'bn' ? 'স্টাইল বিশ্লেষণ ও প্রয়োগ করো' : 'Analyze & Apply Style'}</>}
+              </Button>
+            </div>
+          )}
+          <input
+            ref={refInputRef}
+            type="file"
+            accept="video/mp4,video/quicktime,video/webm,video/*"
+            className="hidden"
+            onChange={(e) => { pickRefFile(e.target.files?.[0] ?? null); e.target.value = ''; }}
+          />
+          {styleMatched && (
+            <p className="mt-2 text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-lg px-2.5 py-1.5">
+              {lang === 'bn' ? 'রেফারেন্স ভিডিও থেকে স্টাইল ম্যাচ করা হয়েছে' : 'Style Matched from Reference Video'}
+            </p>
+          )}
+        </div>
+
         <div className="flex gap-2 mt-3">
           <input
             value={videoUrl}
@@ -698,65 +826,36 @@ export function ShortsEditor() {
         )}
       </Card>
 
-      {/* Caption style options */}
+      {/* Caption Studio */}
       <Card>
-        <div className="flex items-center gap-2 mb-3">
+        <div className="flex items-center gap-2 mb-3 flex-wrap">
           <Palette size={18} className="text-amber-400" />
-          <h3 className="font-semibold text-white">{lang === 'bn' ? 'ক্যাপশন স্টাইল' : 'Caption style'}</h3>
-          <span className="text-[11px] text-slate-500">{lang === 'bn' ? '— সব ক্লিপের এক্সপোর্টে প্রযোজ্য' : '— applies to all clip exports'}</span>
+          <h3 className="font-semibold text-white">{lang === 'bn' ? 'ক্যাপশন স্টুডিও' : 'Caption Studio'}</h3>
+          {styleMatched && (
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
+              {lang === 'bn' ? 'রেফারেন্স ভিডিও থেকে ম্যাচ করা' : 'Style Matched from Reference Video'}
+            </span>
+          )}
+          <span className="text-[11px] text-slate-500">
+            {lang === 'bn' ? '— সব ক্লিপের এক্সপোর্টে প্রযোজ্য' : '— applies to all clip exports'}
+          </span>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
-            <label className="text-[10px] text-slate-400 block mb-1">{lang === 'bn' ? 'ফন্ট সাইজ' : 'Font size'}</label>
-            <div className="flex gap-1">
-              {(['small', 'medium', 'large'] as const).map((s) => (
-                <button
-                  key={s}
-                  onClick={() => setCaptionStyle((p) => ({ ...p, size: s }))}
-                  className={`flex-1 px-2 py-1.5 rounded-lg text-[11px] font-medium transition ${
-                    captionStyle.size === s ? 'bg-amber-500 text-white' : 'bg-slate-700 text-slate-300'
-                  }`}
-                >
-                  {s === 'small' ? (lang === 'bn' ? 'ছোট' : 'Small') : s === 'medium' ? (lang === 'bn' ? 'মধ্যম' : 'Medium') : (lang === 'bn' ? 'বড়' : 'Large')}
-                </button>
-              ))}
-            </div>
+        <CaptionStudioPanel
+          config={studio}
+          onChange={setStudio}
+          customFonts={customFonts}
+          onUploadFont={uploadFont}
+        />
+        {clips.length > 0 && (
+          <div className="mt-4 border-t border-white/10 pt-3">
+            <CaptionPreview
+              objectUrl={objectUrl}
+              clips={clips}
+              studio={studio}
+              customFonts={customFonts}
+            />
           </div>
-          <div>
-            <label className="text-[10px] text-slate-400 block mb-1">{lang === 'bn' ? 'ব্যাকগ্রাউন্ড বক্স' : 'Background box'}</label>
-            <div className="flex gap-1">
-              {([
-                ['black', '#000000'], ['white', '#ffffff'], ['yellow', '#facc15'], ['green', '#22c55e'], ['none', 'transparent'],
-              ] as const).map(([key, color]) => (
-                <button
-                  key={key}
-                  onClick={() => setCaptionStyle((p) => ({ ...p, bg: key }))}
-                  aria-label={`Background: ${key}`}
-                  className={`flex-1 h-7 rounded-lg border-2 transition ${
-                    captionStyle.bg === key ? 'border-amber-400 scale-105' : 'border-white/20'
-                  }`}
-                  style={{ background: color === 'transparent' ? 'repeating-conic-gradient(#555 0% 25%, #333 0% 50%) 50% / 8px 8px' : color }}
-                />
-              ))}
-            </div>
-          </div>
-          <div>
-            <label className="text-[10px] text-slate-400 block mb-1">{lang === 'bn' ? 'টেক্সট আউটলাইন' : 'Text outline'}</label>
-            <div className="flex gap-1">
-              {(['none', 'light', 'heavy'] as const).map((o) => (
-                <button
-                  key={o}
-                  onClick={() => setCaptionStyle((p) => ({ ...p, outline: o }))}
-                  className={`flex-1 px-2 py-1.5 rounded-lg text-[11px] font-medium transition ${
-                    captionStyle.outline === o ? 'bg-amber-500 text-white' : 'bg-slate-700 text-slate-300'
-                  }`}
-                >
-                  {o === 'none' ? (lang === 'bn' ? 'নেই' : 'None') : o === 'light' ? (lang === 'bn' ? 'হালকা' : 'Light') : (lang === 'bn' ? 'মোটা' : 'Heavy')}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+        )}
       </Card>
 
       {clips.length > 0 && (
@@ -799,6 +898,91 @@ export function ShortsEditor() {
           {lang === 'bn' ? 'কী ডিলিট করা যায় না — শুধু অ্যাডমিন পারে।' : 'Keys cannot be deleted by users — admin only.'}
         </p>
       </Modal>
+    </div>
+  );
+}
+
+// Live 9:16 preview canvas that plays the first clip's captions with the
+// selected animation while the source video plays.
+function CaptionPreview({ objectUrl, clips, studio, customFonts }: {
+  objectUrl: string | null;
+  clips: ShortsClip[];
+  studio: CaptionStudioConfig;
+  customFonts: CustomFont[];
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const rafRef = useRef<number>(0);
+  const clip = clips[0];
+  const clipStart = clip ? timeToSeconds(clip.start_time) : 0;
+  const clipEnd = clip ? timeToSeconds(clip.end_time) : 0;
+
+  useEffect(() => {
+    const loop = () => {
+      const v = videoRef.current;
+      const cnv = canvasRef.current;
+      if (cnv) {
+        const ctx = cnv.getContext('2d');
+        if (ctx) {
+          ctx.clearRect(0, 0, cnv.width, cnv.height);
+          if (v && clip) {
+            const local = v.currentTime - clipStart;
+            const cap = clip.captions.find((c) => local >= (c.start || 0) && local <= (c.end || 0));
+            if (cap) {
+              const { family, weight } = resolveFont(studio, customFonts);
+              renderCaptionFrame(ctx, {
+                text: cap.text,
+                start: cap.start,
+                end: cap.end,
+                now: local,
+                config: studio,
+                fontCssFamily: family,
+                fontWeight: weight,
+                canvasWidth: cnv.width,
+                canvasHeight: cnv.height,
+              });
+            }
+          }
+        }
+      }
+      rafRef.current = requestAnimationFrame(loop);
+    };
+    rafRef.current = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [clips, clip, clipStart, studio, customFonts]);
+
+  if (!clip) return null;
+
+  return (
+    <div className="flex flex-col sm:flex-row gap-3">
+      <div className="relative w-full sm:w-44 shrink-0">
+        <video
+          ref={videoRef}
+          src={objectUrl ? `${objectUrl}#t=${clipStart}` : undefined}
+          className="w-full rounded-xl bg-black"
+          style={{ aspectRatio: '9/16', objectFit: 'cover' }}
+          muted
+          playsInline
+          onTimeUpdate={(e) => {
+            const v = e.currentTarget;
+            if (clipEnd > clipStart && v.currentTime >= clipEnd) v.currentTime = clipStart;
+          }}
+        />
+        <canvas
+          ref={canvasRef}
+          width={1080}
+          height={1920}
+          className="absolute inset-0 w-full h-full rounded-xl pointer-events-none"
+        />
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className="text-xs font-medium text-white flex items-center gap-1.5 mb-1">
+          <Type size={12} className="text-amber-400" /> Live caption preview
+        </p>
+        <p className="text-[11px] text-slate-500 leading-relaxed">
+          Play the clip to see captions animate in the selected style. The export bakes the settled caption state; entrance animations preview here in real time.
+        </p>
+      </div>
     </div>
   );
 }
