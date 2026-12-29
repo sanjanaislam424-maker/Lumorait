@@ -44,6 +44,10 @@
     "shorts-test-and-save-key": {
       "hasChanged": false,
       "hash": "545949078772b1481b5b5dd083e3e43bea3489c1ab28d1ca73533d1ed48be7997ac4d35d60f91a17a51602f0e73774322a87a0859f6f123826ff83be5330b989"
+    },
+    "shorts-analyze-style": {
+      "hasChanged": false,
+      "hash": "5c35158cb664af27ef212fa9a6bc9997fee3463069bd62e06353686b03d89b8d7ac4d35d60f91a17a51602f0e73774322a87a0859f6f123826ff83be5330b989"
     }
   }
 }

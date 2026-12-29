@@ -122,12 +122,15 @@ let fontsInjected = false;
 export function injectBuiltinFontCss(): void {
   if (fontsInjected || typeof document === 'undefined') return;
   if (document.getElementById(FONT_CSS_LINK_ID)) { fontsInjected = true; return; }
-  const link = document.createElement('link');
-  link.id = FONT_CSS_LINK_ID;
-  link.rel = 'stylesheet';
-  const fams = BUILTIN_FONTS.map((f) => f.family).join('|');
-  link.href = `https://fonts.googleapis.com/css2?${BUILTIN_FONTS.map((f) => `family=${f.family.replace(/"/g, '')}:wght@400;700`).join('&')}&display=swap&fams=${encodeURIComponent(fams)}`;
-  document.head.appendChild(link);
+  // One <link> per font using each font's exact weight set — a combined URL
+  // would 400 when a family (e.g. Tiro Bangla, Anton) lacks weight 700.
+  BUILTIN_FONTS.forEach((f, i) => {
+    const link = document.createElement('link');
+    link.id = `${FONT_CSS_LINK_ID}-${i}`;
+    link.rel = 'stylesheet';
+    link.href = f.googleCss;
+    document.head.appendChild(link);
+  });
   fontsInjected = true;
 }
 
@@ -137,9 +140,9 @@ export function injectBuiltinFontCss(): void {
 export async function ensureFontReady(family: string, weight = '700'): Promise<boolean> {
   injectBuiltinFontCss();
   try {
-    await document.fonts.load(`bold 24px ${family}`);
+    await document.fonts.load(`${weight} 24px ${family}`);
     await document.fonts.ready;
-    return document.fonts.check(`bold 24px ${family}`);
+    return document.fonts.check(`${weight} 24px ${family}`);
   } catch {
     return false;
   }

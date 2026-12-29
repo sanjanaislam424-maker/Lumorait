@@ -463,24 +463,25 @@ export function ShortsEditor() {
         }
       }
 
-      // One PNG per caption: full-frame 1080x1920 with the animated caption
-      // baked at its "settled" appearance (entrance animations play in the
-      // preview; export composites the settled state for reliability).
+      // One PNG per caption: full-frame 1080x1920 with the caption rendered at
+      // its settled (post-entrance) state, timed to clip-relative overlay windows.
       const caps = clip.captions.slice(0, 40);
       const written: string[] = [];
       for (let i = 0; i < caps.length; i++) {
         const cap = caps[i];
         if (!cap?.text?.trim()) continue;
+        const from = Math.max(0, (cap.start || 0) - start);
+        const to = Math.max(from + 0.1, (cap.end || cap.start || 0) - start);
         const cnv = document.createElement('canvas');
         cnv.width = 1080;
         cnv.height = 1920;
         const ctx = cnv.getContext('2d');
         if (!ctx) continue;
-        const mid = (cap.start + cap.end) / 2;
+        const mid = (from + to) / 2;
         const drew = renderCaptionFrame(ctx, {
           text: cap.text,
-          start: cap.start,
-          end: cap.end,
+          start: from,
+          end: to,
           now: mid,
           config: studio,
           fontCssFamily: family,
@@ -495,8 +496,6 @@ export function ShortsEditor() {
         await ffmpeg.writeFile(fname, base64ToUint8(b64));
         written.push(fname);
         inputIdx += 1;
-        const from = Math.max(0, (cap.start || 0) - 0);
-        const to = Math.max(from + 0.1, (cap.end || cap.start || 0) - 0);
         const next = `v${inputIdx}`;
         chains.push(
           `[${prev}][${inputIdx}:v]overlay=0:0:enable='between(t,${from.toFixed(2)},${to.toFixed(2)})'[${next}]`
@@ -926,15 +925,15 @@ function CaptionPreview({ objectUrl, clips, studio, customFonts }: {
         if (ctx) {
           ctx.clearRect(0, 0, cnv.width, cnv.height);
           if (v && clip) {
-            const local = v.currentTime - clipStart;
-            const cap = clip.captions.find((c) => local >= (c.start || 0) && local <= (c.end || 0));
+            const nowAbs = v.currentTime;
+            const cap = clip.captions.find((c) => nowAbs >= (c.start || 0) && nowAbs <= (c.end || 0));
             if (cap) {
               const { family, weight } = resolveFont(studio, customFonts);
               renderCaptionFrame(ctx, {
                 text: cap.text,
                 start: cap.start,
                 end: cap.end,
-                now: local,
+                now: nowAbs,
                 config: studio,
                 fontCssFamily: family,
                 fontWeight: weight,
