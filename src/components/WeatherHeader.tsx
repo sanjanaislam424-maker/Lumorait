@@ -97,7 +97,7 @@ export function WeatherHeader() {
               <p className="text-xs neon-muted flex items-center justify-end gap-1">
                 {t(weather.condition as any)}
                 {weather.source === 'ip' && (
-                  <MapPin size={11} className="opacity-60" title={lang === 'bn' ? 'আনুমানিক অবস্থান (IP)' : 'Approximate location (IP)'} />
+                  <MapPin size={11} className="opacity-60" aria-label={lang === 'bn' ? 'আনুমানিক অবস্থান (IP)' : 'Approximate location (IP)'} />
                 )}
                 <button
                   onClick={(e) => { e.stopPropagation(); handleSync(); }}

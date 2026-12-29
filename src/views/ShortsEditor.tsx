@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Film, Upload, Link2, Wand2, Download, Loader2, KeyRound,
   ExternalLink, Clapperboard, Gauge, CheckCircle2, FileVideo, Settings2,
-  History, Eye, EyeOff, Palette, Sparkles, Type,
+  History, Eye, EyeOff, Palette, Sparkles, Type, Coins,
 } from 'lucide-react';
 import { supabase, supabaseUrl, supabaseAnonKey } from '@/lib/supabase';
 import { useApp } from '@/lib/AppContext';
@@ -688,7 +688,7 @@ export function ShortsEditor() {
   if (!unlocked) {
     return (
       <div className="space-y-4">
-        <Header lang={lang} used={used} limit={limit} planLabel={planLabel} />
+        <Header lang={lang} used={used} limit={limit} planLabel={planLabel} coins={profile?.lumora_coins ?? 0} />
         <Card>
           <div className="text-center py-8 px-4">
             <div className="mx-auto w-14 h-14 rounded-2xl bg-amber-500/15 flex items-center justify-center mb-4">
@@ -727,7 +727,7 @@ export function ShortsEditor() {
   if (subTab === 'history') {
     return (
       <div className="space-y-4">
-        <Header lang={lang} used={used} limit={limit} planLabel={planLabel} />
+        <Header lang={lang} used={used} limit={limit} planLabel={planLabel} coins={profile?.lumora_coins ?? 0} />
         <div className="flex gap-2">
           <button onClick={() => setSubTab('editor')} className="px-4 py-2 rounded-xl text-xs font-medium bg-slate-800 text-slate-300">
             {lang === 'bn' ? 'এডিটর' : 'Editor'}
@@ -778,13 +778,49 @@ export function ShortsEditor() {
   // ---------- MAIN WORKSPACE ----------
   return (
     <div className="space-y-4">
-      <Header lang={lang} used={used} limit={limit} planLabel={planLabel} />
+      <Header lang={lang} used={used} limit={limit} planLabel={planLabel} coins={profile?.lumora_coins ?? 0} />
       <div className="flex gap-2">
         <button onClick={() => setSubTab('editor')} className="px-4 py-2 rounded-xl text-xs font-medium bg-amber-500 text-white">
           {lang === 'bn' ? 'এডিটর' : 'Editor'}
         </button>
         <button onClick={() => setSubTab('history')} className="px-4 py-2 rounded-xl text-xs font-medium bg-slate-800 text-slate-300 flex items-center gap-1.5">
           <History size={14} /> {lang === 'bn' ? 'এক্সপোর্ট হিস্টোরি' : 'Export History'}
+        </button>
+      </div>
+
+      {/* 2-Mode edit selector (mutually exclusive) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <button
+          onClick={() => setEditMode('auto')}
+          className={`rounded-2xl border-2 p-4 text-left transition ${
+            editMode === 'auto' ? 'border-amber-400 bg-amber-500/10' : 'border-white/10 bg-slate-800/50 hover:border-white/25'
+          }`}
+        >
+          <div className="flex items-center gap-2 mb-1">
+            <Sparkles size={17} className={editMode === 'auto' ? 'text-amber-400' : 'text-slate-400'} />
+            <span className="text-sm font-semibold text-white">{lang === 'bn' ? 'রেফারেন্স ভিডিও ম্যাচ (অটো AI)' : 'Match Reference Video (Auto AI)'}</span>
+          </div>
+          <p className="text-[11px] text-slate-400 leading-snug">
+            {lang === 'bn'
+              ? 'রেফারেন্স ভিডিও থেকে ফন্ট, স্টাইল, অ্যানিমেশন, রং সব অটো সেট হবে।'
+              : 'AI copies the font, style, animation and colors from your reference video.'}
+          </p>
+        </button>
+        <button
+          onClick={() => setEditMode('manual')}
+          className={`rounded-2xl border-2 p-4 text-left transition ${
+            editMode === 'manual' ? 'border-amber-400 bg-amber-500/10' : 'border-white/10 bg-slate-800/50 hover:border-white/25'
+          }`}
+        >
+          <div className="flex items-center gap-2 mb-1">
+            <Palette size={17} className={editMode === 'manual' ? 'text-amber-400' : 'text-slate-400'} />
+            <span className="text-sm font-semibold text-white">{lang === 'bn' ? 'কাস্টম ম্যানুয়াল এডিট' : 'Custom Manual Edit'}</span>
+          </div>
+          <p className="text-[11px] text-slate-400 leading-snug">
+            {lang === 'bn'
+              ? 'ফন্ট, স্টাইল, অ্যানিমেশন, রং — সব নিজে বেছে নাও।'
+              : 'Choose the font, style, animation and colors yourself.'}
+          </p>
         </button>
       </div>
 
@@ -815,7 +851,8 @@ export function ShortsEditor() {
           />
         </div>
 
-        {/* Reference style video upload (optional) */}
+        {/* Reference style video upload — Mode A only */}
+        {editMode === 'auto' && (
         <div className="mt-3 border border-white/10 rounded-2xl p-3 bg-slate-800/40">
           <div className="flex items-center gap-2 mb-2">
             <Sparkles size={15} className="text-amber-400" />
@@ -858,7 +895,18 @@ export function ShortsEditor() {
             </p>
           )}
         </div>
+        )}
 
+        {editMode === 'auto' && (
+          <p className="mt-3 text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
+            <Sparkles size={12} />
+            {lang === 'bn'
+              ? 'রেফারেন্স ভিডিও থেকে স্টাইল অটো-ম্যাচ হচ্ছে'
+              : 'Auto-matching style from your Reference Video'}
+          </p>
+        )}
+
+        {editMode === 'manual' && (
         <div className="flex gap-2 mt-3">
           <input
             value={videoUrl}
@@ -868,6 +916,34 @@ export function ShortsEditor() {
           />
           <Button variant="ghost" onClick={fetchFromUrl}><Link2 size={16} /></Button>
         </div>
+        )}
+
+        {/* Quota fallback: pay with coins instead of a hard block */}
+        {quotaFallback && (
+          <div className="mt-3 rounded-xl border border-amber-400/40 bg-amber-500/10 p-3">
+            <p className="text-xs text-amber-200 font-medium">
+              {lang === 'bn' ? 'মাসিক কোটা শেষ' : 'Monthly quota used'}
+            </p>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              {lang === 'bn'
+                ? `বর্তমান ব্যালেন্স: ${quotaFallback.balance} কয়েন`
+                : `Current balance: ${quotaFallback.balance} coins`}
+            </p>
+            {quotaFallback.balance >= EXTRA_GENERATION_COINS ? (
+              <Button className="w-full mt-2" disabled={analyzing || payingWithCoins} onClick={analyzeWithCoins}>
+                {analyzing || payingWithCoins
+                  ? <><Loader2 size={16} className="animate-spin" /> {lang === 'bn' ? 'AI বিশ্লেষণ চলছে...' : 'AI analyzing...'}</>
+                  : <><Wand2 size={16} /> {lang === 'bn' ? `কয়েন দিয়ে জেনারেট করো (১,০০০ কয়েন)` : 'Generate with 1,000 Coins'}</>}
+              </Button>
+            ) : (
+              <div className="mt-2 flex items-center gap-2 flex-wrap">
+                <p className="text-[11px] text-red-300">{lang === 'bn' ? 'অপর্যাপ্ত কয়েন (১,০০০ দরকার)' : 'Insufficient coins (1,000 needed)'}</p>
+                <a href="/wallet" className="text-[11px] text-amber-300 underline hover:text-amber-200">{lang === 'bn' ? 'কয়েন আপ করো' : 'Top up coins'}</a>
+                <a href="/membership" className="text-[11px] text-amber-300 underline hover:text-amber-200">{lang === 'bn' ? 'প্ল্যান আপগ্রেড' : 'Upgrade plan'}</a>
+              </div>
+            )}
+          </div>
+        )}
 
         {objectUrl && (
           <div className="mt-4 space-y-3">
@@ -880,10 +956,12 @@ export function ShortsEditor() {
             {videoDuration > 0 && (
               <p className="text-xs text-slate-400">{lang === 'bn' ? 'দৈর্ঘ্য:' : 'Duration:'} {fmtDuration(videoDuration)}</p>
             )}
-            <Button className="w-full" disabled={!file || analyzing} onClick={analyze}>
+            <Button className="w-full" disabled={!file || analyzing} onClick={() => (editMode === 'auto' ? analyzeAuto() : analyze())}>
               {analyzing
                 ? <><Loader2 size={16} className="animate-spin" /> {lang === 'bn' ? 'AI বিশ্লেষণ চলছে...' : 'AI analyzing...'}</>
-                : <><Wand2 size={16} /> {lang === 'bn' ? 'AI দিয়ে শর্টস খোঁজো' : 'Find shorts with AI'}</>}
+                : <><Wand2 size={16} /> {editMode === 'auto'
+                    ? (lang === 'bn' ? 'রেফারেন্স ম্যাচ করে শর্টস খোঁজো' : 'Match reference & find shorts')
+                    : (lang === 'bn' ? 'AI দিয়ে শর্টস খোঁজো' : 'Find shorts with AI')}</>}
             </Button>
             <p className="text-[11px] text-slate-500 flex items-center gap-1">
               <Gauge size={11} />
@@ -895,7 +973,8 @@ export function ShortsEditor() {
         )}
       </Card>
 
-      {/* Caption Studio */}
+      {/* Caption Studio — Mode B only */}
+      {editMode === 'manual' && (
       <Card>
         <div className="flex items-center gap-2 mb-3 flex-wrap">
           <Palette size={18} className="text-amber-400" />
@@ -915,17 +994,18 @@ export function ShortsEditor() {
           customFonts={customFonts}
           onUploadFont={uploadFont}
         />
-        {clips.length > 0 && (
-          <div className="mt-4 border-t border-white/10 pt-3">
-            <CaptionPreview
-              objectUrl={objectUrl}
-              clips={clips}
-              studio={studio}
-              customFonts={customFonts}
-            />
-          </div>
-        )}
       </Card>
+      )}
+
+      {/* Mode A read-only style badge */}
+      {editMode === 'auto' && styleMatched && (
+        <Card>
+          <p className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-lg px-3 py-2 flex items-center gap-2">
+            <CheckCircle2 size={14} />
+            {lang === 'bn' ? 'রেফারেন্স ভিডিও থেকে স্টাইল অটো-ম্যাচ হয়েছে' : 'Style auto-matched from your Reference Video'}
+          </p>
+        </Card>
+      )}
 
       {clips.length > 0 && (
         <Card>
@@ -943,6 +1023,10 @@ export function ShortsEditor() {
                 index={i}
                 objectUrl={objectUrl}
                 watermark={tier !== 'vip'}
+                canRemoveWatermark={tier !== 'vip'}
+                removeWatermark={removeWatermark}
+                setRemoveWatermark={setRemoveWatermark}
+                coinBalance={profile?.lumora_coins ?? 0}
                 exporting={exportingIndex === i}
                 progress={exportProgress}
                 onExport={() => exportClip(clip, i)}
@@ -1056,7 +1140,7 @@ function CaptionPreview({ objectUrl, clips, studio, customFonts }: {
   );
 }
 
-function Header({ lang, used, limit, planLabel }: { lang: string; used: number; limit: number; planLabel: string }) {
+function Header({ lang, used, limit, planLabel, coins }: { lang: string; used: number; limit: number; planLabel: string; coins: number }) {
   return (
     <div className="flex items-center justify-between flex-wrap gap-3">
       <div className="flex items-center gap-2">
@@ -1068,18 +1152,27 @@ function Header({ lang, used, limit, planLabel }: { lang: string; used: number; 
           </p>
         </div>
       </div>
-      <span className="text-xs px-3 py-1.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/25 font-medium">
-        {planLabel} • {used}/{limit}
-      </span>
+      <div className="flex items-center gap-2">
+        <span className="text-xs px-3 py-1.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 font-medium flex items-center gap-1">
+          <Coins size={12} /> {coins.toLocaleString()}
+        </span>
+        <span className="text-xs px-3 py-1.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/25 font-medium">
+          {planLabel} • {used}/{limit}
+        </span>
+      </div>
     </div>
   );
 }
 
-function ClipCard({ clip, index, objectUrl, watermark, exporting, progress, onExport, onChange, lang }: {
+function ClipCard({ clip, index, objectUrl, watermark, canRemoveWatermark, removeWatermark, setRemoveWatermark, coinBalance, exporting, progress, onExport, onChange, lang }: {
   clip: ShortsClip;
   index: number;
   objectUrl: string | null;
   watermark: boolean;
+  canRemoveWatermark: boolean;
+  removeWatermark: boolean;
+  setRemoveWatermark: (v: boolean) => void;
+  coinBalance: number;
   exporting: boolean;
   progress: number;
   onExport: () => void;
@@ -1154,8 +1247,25 @@ function ClipCard({ clip, index, objectUrl, watermark, exporting, progress, onEx
         {lang === 'bn' ? 'দৈর্ঘ্য' : 'Length'}: {fmtDuration(Math.max(0, end - start))}
         {watermark
           ? (lang === 'bn' ? ' • "lumorait" ওয়াটারমার্ক যুক্ত হবে (VIP ছাড়া)' : ' • "lumorait" watermark will be added (VIP exports clean)')
-          : (lang === 'bn' ? ' • VIP: ওয়াটারমার্ক নেই' : ' • VIP: no watermark')}
+          : (lang === 'bn' ? ' • ওয়াটারমার্ক নেই' : ' • No watermark')}
       </p>
+      {/* Paid watermark removal (free/pro only) */}
+      {watermark && canRemoveWatermark && (
+        <label className="flex items-center gap-2 rounded-lg border border-white/10 bg-slate-800/60 px-2.5 py-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={removeWatermark}
+            onChange={(e) => setRemoveWatermark(e.target.checked)}
+            className="accent-amber-500"
+          />
+          <span className="text-[11px] text-slate-200 flex-1">
+            {lang === 'bn' ? '"lumorait" ওয়াটারমার্ক সরাও — ৩০০ কয়েন' : 'Remove "lumorait" Watermark — 300 Coins'}
+          </span>
+          <span className="text-[10px] text-emerald-300 flex items-center gap-1 shrink-0">
+            <Coins size={10} /> {coinBalance.toLocaleString()}
+          </span>
+        </label>
+      )}
       <div>
         <label className="text-[10px] text-slate-400 block mb-1">
           {lang === 'bn' ? 'ক্যাপশন' : 'Captions'}
