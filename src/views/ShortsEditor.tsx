@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Film, Upload, Link2, Wand2, Download, Loader2, KeyRound,
   ExternalLink, Clapperboard, Gauge, CheckCircle2, FileVideo, Settings2,
-  History, Eye, EyeOff, Palette, Sparkles, Type, Coins,
+  History, Eye, EyeOff, Palette, Sparkles, Type, Coins, Clock, Info,
 } from 'lucide-react';
 import { supabase, supabaseUrl, supabaseAnonKey } from '@/lib/supabase';
 import { useApp } from '@/lib/AppContext';
@@ -34,7 +34,22 @@ type ExportRow = {
   duration_seconds: number | null;
   file_size_bytes: number | null;
   created_at: string;
+  expires_at: string;
 };
+
+const RETENTION_DAYS = 7;
+
+function expiryLabel(expiresAt: string, lang: 'bn' | 'en'): string {
+  const ms = new Date(expiresAt).getTime() - Date.now();
+  if (ms <= 0) return lang === 'bn' ? 'আজই মুছে যাবে' : 'Expires today';
+  const days = Math.ceil(ms / (24 * 60 * 60 * 1000));
+  if (days <= 1) return lang === 'bn' ? 'আজই মুছে যাবে' : 'Expires today';
+  return lang === 'bn' ? `${days} দিনে মুছে যাবে` : `Expires in ${days} days`;
+}
+
+function isExpired(expiresAt: string): boolean {
+  return new Date(expiresAt).getTime() <= Date.now();
+}
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -170,6 +185,7 @@ export function ShortsEditor() {
   const refInputRef = useRef<HTMLInputElement>(null);
 
   const [historyRows, setHistoryRows] = useState<ExportRow[]>([]);
+  const [cleanupRunning, setCleanupRunning] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [keyModalOpen, setKeyModalOpen] = useState(false);
   const [keyEmail, setKeyEmail] = useState('');
@@ -197,14 +213,30 @@ export function ShortsEditor() {
     return () => { if (refUrl) URL.revokeObjectURL(refUrl); };
   }, [refUrl]);
 
+  // Best-effort on-open cleanup so expired rows disappear even before the
+  // daily cron fires; then load the fresh history.
   const loadHistory = useCallback(async () => {
     setHistoryLoading(true);
+    try {
+      const token = await getAccessToken();
+      if (token && !cleanupRunning) {
+        setCleanupRunning(true);
+        try {
+          await fetch(`${supabaseUrl}/functions/v1/shorts-cleanup-expired-videos`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}`, Apikey: supabaseAnonKey },
+          });
+        } catch { /* cleanup is best-effort */ } finally {
+          setCleanupRunning(false);
+        }
+      }
+    } catch { /* session lookup failed — still show history */ }
     const { data } = await supabase
       .from('shorts_export_history')
-      .select('id, video_title, clip_title, duration_seconds, file_size_bytes, created_at')
+      .select('id, video_title, clip_title, duration_seconds, file_size_bytes, created_at, expires_at')
       .order('created_at', { ascending: false })
       .limit(100);
-    setHistoryRows((data as ExportRow[]) || []);
+    setHistoryRows(((data as ExportRow[]) || []).filter((r) => !isExpired(r.expires_at)));
     setHistoryLoading(false);
   }, []);
 
@@ -338,6 +370,26 @@ export function ShortsEditor() {
   const analyzeWithCoins = async () => {
     setPayingWithCoins(true);
     try { await analyze(false, true); } finally { setPayingWithCoins(false); }
+  };
+
+  const urlLooksValid = /^(https?:\/\/)/i.test(videoUrl.trim());
+  const canStart = editMode === 'auto'
+    ? (!!file || urlLooksValid) && !!refFile
+    : (!!file || urlLooksValid);
+  const startHint = !file && !urlLooksValid
+    ? (lang === 'bn' ? 'চালিয়ে যেতে একটি সোর্স ভিডিও আপলোড করো বা লিংক দাও।' : 'Please upload a source video or paste a link to continue.')
+    : editMode === 'auto' && !refFile
+      ? (lang === 'bn' ? 'রেফারেন্স মোডে চালিয়ে যেতে একটি রেফারেন্স ভিডিও আপলোড করো।' : 'Please upload a reference video to continue in Match Reference mode.')
+      : '';
+
+  const startEditing = async () => {
+    if (analyzing) return;
+    if (!file && urlLooksValid) {
+      notify(lang === 'bn' ? 'লিংক ইমপোর্ট এখনো কনফিগার করা নেই — ফাইল আপলোড করো।' : 'Link import is not configured yet — upload the file directly.', 'info');
+      return;
+    }
+    if (editMode === 'auto') await analyzeAuto();
+    else await analyze();
   };
 
   const analyzeRefStyle = async () => {
@@ -945,32 +997,44 @@ export function ShortsEditor() {
           </div>
         )}
 
-        {objectUrl && (
-          <div className="mt-4 space-y-3">
-            <video
-              src={objectUrl}
-              controls
-              className="w-full max-h-72 rounded-xl bg-black"
-              onLoadedMetadata={(e) => setVideoDuration(e.currentTarget.duration || 0)}
-            />
-            {videoDuration > 0 && (
-              <p className="text-xs text-slate-400">{lang === 'bn' ? 'দৈর্ঘ্য:' : 'Duration:'} {fmtDuration(videoDuration)}</p>
-            )}
-            <Button className="w-full" disabled={!file || analyzing} onClick={() => (editMode === 'auto' ? analyzeAuto() : analyze())}>
-              {analyzing
-                ? <><Loader2 size={16} className="animate-spin" /> {lang === 'bn' ? 'AI বিশ্লেষণ চলছে...' : 'AI analyzing...'}</>
-                : <><Wand2 size={16} /> {editMode === 'auto'
-                    ? (lang === 'bn' ? 'রেফারেন্স ম্যাচ করে শর্টস খোঁজো' : 'Match reference & find shorts')
-                    : (lang === 'bn' ? 'AI দিয়ে শর্টস খোঁজো' : 'Find shorts with AI')}</>}
-            </Button>
-            <p className="text-[11px] text-slate-500 flex items-center gap-1">
-              <Gauge size={11} />
-              {lang === 'bn'
-                ? `এই মাসে ব্যবহৃত: ${used}/${limit} (${planLabel}) — সফল বিশ্লেষণেই কোটা কাটে`
-                : `Used this month: ${used}/${limit} (${planLabel}) — quota only counts successful analyses`}
+        {/* Prominent always-visible start button (source video OR URL link) */}
+        <div className="mt-4 space-y-2">
+          {objectUrl && (
+            <>
+              <video
+                src={objectUrl}
+                controls
+                className="w-full max-h-72 rounded-xl bg-black"
+                onLoadedMetadata={(e) => setVideoDuration(e.currentTarget.duration || 0)}
+              />
+              {videoDuration > 0 && (
+                <p className="text-xs text-slate-400">{lang === 'bn' ? 'দৈর্ঘ্য:' : 'Duration:'} {fmtDuration(videoDuration)}</p>
+              )}
+            </>
+          )}
+          <Button
+            className="w-full text-base py-4 font-bold shadow-lg shadow-amber-500/20"
+            disabled={!canStart || analyzing || payingWithCoins}
+            onClick={() => (editMode === 'auto' ? analyzeAuto() : startEditing())}
+          >
+            {analyzing || payingWithCoins
+              ? <><Loader2 size={18} className="animate-spin" /> {lang === 'bn' ? 'AI বিশ্লেষণ চলছে...' : 'AI analyzing...'}</>
+              : <><Wand2 size={18} /> {lang === 'bn' ? 'AI এডিটিং শুরু ও শর্টস জেনারেট' : 'Start AI Editing & Generate Shorts'}
+                  {quotaFallback && (lang === 'bn' ? ' (১,০০০ কয়েন)' : ' (1,000 Coins)')}
+                </>}
+          </Button>
+          {!canStart && (
+            <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
+              <Info size={12} /> {startHint}
             </p>
-          </div>
-        )}
+          )}
+          <p className="text-[11px] text-slate-500 flex items-center gap-1">
+            <Gauge size={11} />
+            {lang === 'bn'
+              ? `এই মাসে ব্যবহৃত: ${used}/${limit} (${planLabel}) — সফল বিশ্লেষণেই কোটা কাটে`
+              : `Used this month: ${used}/${limit} (${planLabel}) — quota only counts successful analyses`}
+          </p>
+        </div>}
       </Card>
 
       {/* Caption Studio — Mode B only */}

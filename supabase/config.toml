@@ -49,3 +49,7 @@ entrypoint = "./functions/shorts-analyze-style/index.ts"
 [functions.shorts-purchase-watermark-removal]
 verify_jwt = false
 entrypoint = "./functions/shorts-purchase-watermark-removal/index.ts"
+
+[functions.shorts-cleanup-expired-videos]
+verify_jwt = false
+entrypoint = "./functions/shorts-cleanup-expired-videos/index.ts"
