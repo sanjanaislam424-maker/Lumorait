@@ -11,6 +11,7 @@ export type Weather = {
   stale: boolean;
   refreshing: boolean;
   refresh: () => void;
+  syncNow: () => Promise<boolean>;
   setManualCity: (name: string, lat: number, lon: number) => void;
 };
 
@@ -167,13 +168,12 @@ function getGpsCoords(): Promise<{ lat: number; lon: number; accuracy: number }>
     navigator.geolocation.getCurrentPosition(
       (pos) => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy }),
       (err) => reject(err),
-      { timeout: 8000, maximumAge: 0, enableHighAccuracy: true }
+      { timeout: 10000, maximumAge: 0, enableHighAccuracy: true }
     );
   });
 }
 
-async function locate(lang: 'bn' | 'en'): Promise<WeatherCache> {
-  let lat: number;
+async function locate(lang: 'bn' | 'en'): Promise<WeatherCache> {  let lat: number;
   let lon: number;
   let cityBn: string | null = null;
   let cityEn: string | null = null;
@@ -205,6 +205,16 @@ async function locate(lang: 'bn' | 'en'): Promise<WeatherCache> {
   return { lat, lon, cityBn, cityEn, temp: 0, condition: 'cloudy', isDay: true, source, fetchedAt: 0 };
 }
 
+// Strict sync: GPS coordinates ONLY — never silently falls back to an IP guess.
+async function locateGpsStrict(lang: 'bn' | 'en'): Promise<WeatherCache> {
+  const gps = await getGpsCoords();
+  const [cityBn, cityEn] = await Promise.all([
+    reverseGeocode(gps.lat, gps.lon, 'bn'),
+    reverseGeocode(gps.lat, gps.lon, 'en'),
+  ]);
+  return { lat: gps.lat, lon: gps.lon, cityBn, cityEn, temp: 0, condition: 'cloudy', isDay: true, source: 'gps', fetchedAt: 0 };
+}
+
 async function fetchLiveWeather(draft: WeatherCache): Promise<void> {
   const d = await fetchJson(
     `https://api.open-meteo.com/v1/forecast?latitude=${draft.lat}&longitude=${draft.lon}&current=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7`
@@ -223,6 +233,30 @@ export function useWeather(lang: 'bn' | 'en' = 'en'): Weather {
   const [refreshing, setRefreshing] = useState(false);
   const [failed, setFailed] = useState(false);
   const inFlight = useRef(false);
+
+  // Full reset: wipe every cached location/weather key, then re-detect from GPS only.
+  const syncNow = useCallback(async (): Promise<boolean> => {
+    if (inFlight.current) return false;
+    inFlight.current = true;
+    setRefreshing(true);
+    try {
+      clearCache();
+      writeCityOverride(null);
+      setOverride(null);
+      const draft = await locateGpsStrict(lang);
+      await fetchLiveWeather(draft);
+      writeCache(draft);
+      setCache(draft);
+      setFailed(false);
+      return true;
+    } catch {
+      setFailed(true);
+      return false;
+    } finally {
+      inFlight.current = false;
+      setRefreshing(false);
+    }
+  }, [lang]);
 
   const refresh = useCallback(async () => {
     if (inFlight.current) return;
@@ -292,6 +326,7 @@ export function useWeather(lang: 'bn' | 'en' = 'en'): Weather {
       stale: Date.now() - cache.fetchedAt > TTL_MS,
       refreshing,
       refresh,
+      syncNow,
       setManualCity,
     };
   }
@@ -306,6 +341,7 @@ export function useWeather(lang: 'bn' | 'en' = 'en'): Weather {
     stale: true,
     refreshing,
     refresh,
+    syncNow,
     setManualCity,
   };
 }
@@ -327,6 +363,11 @@ export async function fetchForecast(lat: number, lon: number): Promise<ForecastD
 export function cacheCoords(): { lat: number; lon: number } | null {
   const c = readCache();
   return c ? { lat: c.lat, lon: c.lon } : null;
+}
+
+export function clearWeatherStorage() {
+  clearCache();
+  writeCityOverride(null);
 }
 
 export function useClock() {

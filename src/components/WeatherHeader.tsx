@@ -1,7 +1,8 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { useState, useEffect } from 'react';
-import { Snowflake, CloudRain, Cloud, Sun, Flame, ChevronLeft, ChevronRight, RefreshCw, Moon, MapPin, Crosshair, Search, X } from 'lucide-react';
-import { useClock, useWeather, greetingKey, fetchForecast, searchCity, cacheCoords, type ForecastDay, type WeatherCondition } from '@/lib/weather';
+import { createPortal } from 'react-dom';
+import { Snowflake, CloudRain, Cloud, Sun, Flame, ChevronLeft, ChevronRight, RefreshCw, Moon, MapPin, Crosshair, Search, X, LocateFixed } from 'lucide-react';
+import { useClock, useWeather, greetingKey, fetchForecast, searchCity, cacheCoords, clearWeatherStorage, type ForecastDay, type WeatherCondition } from '@/lib/weather';
 import { useApp } from '@/lib/AppContext';
 import { useDailyAiContent } from '@/lib/useDailyAiContent';
 
@@ -17,6 +18,16 @@ export function WeatherHeader() {
   const [carouselTab, setCarouselTab] = useState<0 | 1>(0);
   const [dragStart, setDragStart] = useState<number | null>(null);
   const [showForecast, setShowForecast] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
+
+  const handleSync = async () => {
+    clearWeatherStorage();
+    const ok = await weather.syncNow();
+    setSyncMsg(ok
+      ? (lang === 'bn' ? 'অবস্থান আপডেট হয়েছে!' : 'Location updated!')
+      : (lang === 'bn' ? 'GPS পাওয়া যায়নি — নিচের তালিকা থেকে শহর বেছে নাও।' : 'GPS unavailable — pick a city from the list.'));
+    setTimeout(() => setSyncMsg(null), 4000);
+  };
 
   // ---- Weather icon (day/night aware) ----
   useEffect(() => {
@@ -88,6 +99,13 @@ export function WeatherHeader() {
                 {weather.source === 'ip' && (
                   <MapPin size={11} className="opacity-60" title={lang === 'bn' ? 'আনুমানিক অবস্থান (IP)' : 'Approximate location (IP)'} />
                 )}
+                <button
+                  onClick={(e) => { e.stopPropagation(); handleSync(); }}
+                  className="inline-flex items-center opacity-70 hover:opacity-100 transition"
+                  title={lang === 'bn' ? 'অবস্থান সিঙ্ক করো (GPS)' : 'Sync location (GPS)'}
+                >
+                  <LocateFixed size={11} className={weather.refreshing ? 'animate-pulse' : ''} />
+                </button>
                 {(weather.stale || !weather.city) && !weather.refreshing && (
                   <button
                     onClick={(e) => { e.stopPropagation(); weather.refresh(); }}
@@ -190,18 +208,32 @@ export function WeatherHeader() {
         </div>
       </div>
 
-      <ForecastModal open={showForecast} onClose={() => setShowForecast(false)} weather={weather} lang={lang} t={t} />
+      <AnimatePresence>
+        {syncMsg && (
+          <motion.p
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            className="text-[11px] text-amber-300 mt-2 text-center"
+          >
+            {syncMsg}
+          </motion.p>
+        )}
+      </AnimatePresence>
+
+      <ForecastModal open={showForecast} onClose={() => setShowForecast(false)} weather={weather} lang={lang} t={t} onSync={handleSync} />
     </div>
   );
 }
 
 // ===== 7-DAY FORECAST MODAL =====
-function ForecastModal({ open, onClose, weather, lang, t }: {
+function ForecastModal({ open, onClose, weather, lang, t, onSync }: {
   open: boolean;
   onClose: () => void;
   weather: ReturnType<typeof useWeather>;
   lang: 'bn' | 'en';
   t: (key: any) => string;
+  onSync: () => Promise<void>;
 }) {
   const [days, setDays] = useState<ForecastDay[] | null>(null);
   const [error, setError] = useState(false);
@@ -210,6 +242,9 @@ function ForecastModal({ open, onClose, weather, lang, t }: {
   const [cityResults, setCityResults] = useState<{ name: string; lat: number; lon: number }[]>([]);
   const [searching, setSearching] = useState(false);
   const [showCitySearch, setShowCitySearch] = useState(false);
+  const quickCities = lang === 'bn'
+    ? ['ঢাকা', 'খুলনা', 'চট্টগ্রাম', 'রাজশাহী', 'সিলেট', 'বরিশাল', 'রংপুর']
+    : ['Dhaka', 'Khulna', 'Chattogram', 'Rajshahi', 'Sylhet', 'Barishal', 'Rangpur'];
 
   const load = async () => {
     const coords = cacheCoords();
@@ -241,29 +276,49 @@ function ForecastModal({ open, onClose, weather, lang, t }: {
     }
   };
 
+  const pickQuickCity = async (name: string) => {
+    setSearching(true);
+    try {
+      const results = await searchCity(name);
+      if (results.length > 0) {
+        weather.setManualCity(results[0].name, results[0].lat, results[0].lon);
+        setShowCitySearch(false);
+        setCityResults([]);
+        setCityQuery('');
+      } else {
+        setCityResults([]);
+      }
+    } catch {
+      setCityResults([]);
+    } finally {
+      setSearching(false);
+    }
+  };
+
   const dayLabel = (dateStr: string) => {
     const d = new Date(dateStr + 'T12:00:00');
     return d.toLocaleDateString(lang === 'bn' ? 'bn-BD' : 'en-US', { weekday: 'long', day: 'numeric', month: 'short' });
   };
 
-  return (
+  // Portal: rendered at document level so no parent overflow/transform can clip it.
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[99999] flex items-center justify-center p-4"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          style={{ background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(6px)' }}
+          style={{ background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)', position: 'fixed', top: 0, right: 0, bottom: 0, left: 0 }}
           onClick={onClose}
         >
           <motion.div
-            className="w-full max-w-md rounded-2xl overflow-hidden"
+            className="w-full max-w-md rounded-2xl overflow-hidden flex flex-col"
             initial={{ scale: 0.92, y: 20 }}
             animate={{ scale: 1, y: 0 }}
             exit={{ scale: 0.92, y: 20 }}
             onClick={(e) => e.stopPropagation()}
-            style={{ background: '#0f172a', border: '1px solid var(--neon-border, rgba(255,255,255,0.1))' }}
+            style={{ background: '#0f172a', border: '1px solid var(--neon-border, rgba(255,255,255,0.1))', maxHeight: '85dvh' }}
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
               <div className="flex items-center gap-2">
@@ -280,7 +335,7 @@ function ForecastModal({ open, onClose, weather, lang, t }: {
               </button>
             </div>
 
-            <div className="px-4 py-2 border-b border-white/10 flex items-center justify-between">
+            <div className="px-4 py-2 border-b border-white/10 flex items-center justify-between shrink-0">
               <p className="text-xs text-slate-400">{lang === 'bn' ? '৭ দিনের পূর্বাভাস' : '7-day forecast'}</p>
               <div className="flex gap-1.5">
                 <button
@@ -288,6 +343,14 @@ function ForecastModal({ open, onClose, weather, lang, t }: {
                   className="flex items-center gap-1 text-[11px] text-amber-300 hover:text-amber-200 transition px-2 py-1 rounded-lg hover:bg-white/5"
                 >
                   <Search size={12} /> {lang === 'bn' ? 'শহর বদলাও' : 'Change city'}
+                </button>
+                <button
+                  onClick={onSync}
+                  disabled={weather.refreshing}
+                  className="flex items-center gap-1 text-[11px] text-amber-300 hover:text-amber-200 transition px-2 py-1 rounded-lg hover:bg-white/5 disabled:opacity-40"
+                  title={lang === 'bn' ? 'GPS দিয়ে আবার সিঙ্ক করো' : 'Re-sync via GPS'}
+                >
+                  <LocateFixed size={12} /> {lang === 'bn' ? 'সিঙ্ক' : 'Sync'}
                 </button>
                 <button onClick={load} disabled={loading} className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition disabled:opacity-40">
                   <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
@@ -325,10 +388,25 @@ function ForecastModal({ open, onClose, weather, lang, t }: {
                 {cityQuery.trim() && !searching && cityResults.length === 0 && (
                   <p className="text-[11px] text-slate-500">{lang === 'bn' ? 'কিছু পাওয়া যায়নি।' : 'No matches found.'}</p>
                 )}
+                <div>
+                  <p className="text-[10px] text-slate-500 mb-1">{lang === 'bn' ? 'দ্রুত বাছাই:' : 'Quick pick:'}</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {quickCities.map((c) => (
+                      <button
+                        key={c}
+                        onClick={() => pickQuickCity(c)}
+                        disabled={searching}
+                        className="text-[11px] px-2.5 py-1 rounded-full bg-slate-800 border border-white/10 text-slate-200 hover:border-amber-400/50 hover:text-amber-200 transition disabled:opacity-50"
+                      >
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
 
-            <div className="max-h-[60vh] overflow-y-auto">
+            <div className="overflow-y-auto" style={{ maxHeight: '85dvh' }}>
               {loading && <div className="py-10 text-center text-sm text-slate-400 animate-pulse">...</div>}
               {!loading && error && (
                 <div className="py-10 text-center space-y-2">
@@ -357,19 +435,20 @@ function ForecastModal({ open, onClose, weather, lang, t }: {
             </div>
 
             {weather.source === 'ip' && (
-              <div className="px-4 py-2.5 border-t border-white/10 bg-amber-500/5 flex items-center gap-2">
+              <div className="px-4 py-2.5 border-t border-white/10 bg-amber-500/5 flex items-center gap-2 shrink-0">
                 <Crosshair size={12} className="text-amber-400 shrink-0" />
                 <p className="text-[10px] text-slate-400 leading-relaxed">
                   {lang === 'bn'
-                    ? 'অবস্থানটি IP থেকে অনুমান করা — ভুল হলে উপরের “শহর বদলাও” ব্যবহার করো।'
-                    : 'Location estimated from IP — if it\'s wrong, use “Change city” above.'}
+                    ? 'অবস্থানটি IP থেকে অনুমান করা — সঠিক করতে “সিঙ্ক” চাপো বা শহর বেছে নাও।'
+                    : 'Location estimated from IP — tap “Sync” for GPS or pick a city.'}
                 </p>
               </div>
             )}
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 }
 
