@@ -1936,9 +1936,12 @@ function ShortsKeysTab() {
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-white font-mono truncate">{revealed[row.id] ? row.api_key : maskKey(row.api_key)}</p>
                     <p className="text-xs text-slate-400 truncate">
-                      {row.added_by_email || row.added_by_user_id?.slice(0, 8) || 'Unknown'}
-                      <span className="text-slate-600"> • {new Date(row.created_at).toLocaleDateString()}</span>
+                      <span className="text-slate-300">{row.api_key_email || '—'}</span>
+                      <span className="text-slate-600"> (key email) • </span>
+                      {row.added_by_email || '—'}
+                      <span className="text-slate-600"> (app user)</span>
                     </p>
+                    <p className="text-[11px] text-slate-600 truncate">{row.added_by_user_id?.slice(0, 8) || ''} {row.created_at ? `• ${new Date(row.created_at).toLocaleDateString()}` : ''}</p>
                   </div>
                   <button
                     onClick={() => setRevealed((prev) => ({ ...prev, [row.id]: !prev[row.id] }))}
