@@ -45,13 +45,17 @@
       "hasChanged": false,
       "hash": "30131258bd667170f69d4cb65b2247bb0d460f5e4de8a8f55a7d61d2cbdd91c07ac4d35d60f91a17a51602f0e73774322a87a0859f6f123826ff83be5330b989"
     },
-    "shorts-test-and-save-key": {
+    "shorts-cleanup-expired-videos": {
       "hasChanged": false,
-      "hash": "545949078772b1481b5b5dd083e3e43bea3489c1ab28d1ca73533d1ed48be7997ac4d35d60f91a17a51602f0e73774322a87a0859f6f123826ff83be5330b989"
+      "hash": "e5fd501fbb74969d2c92d2ccbd92cb3eac6675108bee7fd7d40ec32f99d229cf"
     },
     "shorts-purchase-watermark-removal": {
       "hasChanged": false,
       "hash": "5380af78d0fcb16346bc7f47579a118100c2eaa898d93c9bf2047747c672716f7ac4d35d60f91a17a51602f0e73774322a87a0859f6f123826ff83be5330b989"
+    },
+    "shorts-test-and-save-key": {
+      "hasChanged": false,
+      "hash": "545949078772b1481b5b5dd083e3e43bea3489c1ab28d1ca73533d1ed48be7997ac4d35d60f91a17a51602f0e73774322a87a0859f6f123826ff83be5330b989"
     }
   }
 }

@@ -789,6 +789,12 @@ export function ShortsEditor() {
           </button>
         </div>
         <Card>
+          <p className="mb-3 text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/25 rounded-lg px-3 py-2 flex items-start gap-1.5">
+            <Clock size={13} className="mt-0.5 shrink-0" />
+            {lang === 'bn'
+              ? `এডিট করা ভিডিও ${RETENTION_DAYS} দিন রাখা হয় এবং এরপর অটো ডিলিট হয়। ক্লিপগুলো ডাউনলোড করে নাও।`
+              : `Edited videos are kept for ${RETENTION_DAYS} days and automatically deleted after that. Please download your clips.`}
+          </p>
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-semibold text-white">{lang === 'bn' ? 'আগের ডাউনলোড' : 'Previously downloaded clips'}</h3>
             <Button variant="ghost" className="text-xs" onClick={loadHistory} disabled={historyLoading}>
@@ -817,6 +823,14 @@ export function ShortsEditor() {
                     <p className="text-[11px] text-slate-500">
                       {row.duration_seconds ? fmtDuration(row.duration_seconds) : ''} {row.file_size_bytes ? `• ${fmtBytes(row.file_size_bytes)}` : ''}
                     </p>
+                    <span className={`inline-block mt-0.5 text-[10px] px-1.5 py-0.5 rounded-full border ${
+                      isExpired(row.expires_at) || new Date(row.expires_at).getTime() - Date.now() < 24 * 60 * 60 * 1000
+                        ? 'text-red-300 bg-red-500/10 border-red-500/25'
+                        : 'text-slate-400 bg-slate-700/40 border-white/10'
+                    }`}>
+                      <Clock size={9} className="inline mr-0.5 -mt-0.5" />
+                      {expiryLabel(row.expires_at, lang)}
+                    </span>
                   </div>
                 </div>
               ))}
@@ -1034,7 +1048,7 @@ export function ShortsEditor() {
               ? `এই মাসে ব্যবহৃত: ${used}/${limit} (${planLabel}) — সফল বিশ্লেষণেই কোটা কাটে`
               : `Used this month: ${used}/${limit} (${planLabel}) — quota only counts successful analyses`}
           </p>
-        </div>}
+        </div>
       </Card>
 
       {/* Caption Studio — Mode B only */}
@@ -1080,6 +1094,12 @@ export function ShortsEditor() {
             </h3>
           </div>
           <div className="space-y-3">
+            <p className="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/25 rounded-lg px-3 py-2 flex items-start gap-1.5">
+              <Clock size={13} className="mt-0.5 shrink-0" />
+              {lang === 'bn'
+                ? `এক্সপোর্ট রেকর্ড ${RETENTION_DAYS} দিন রাখা হয়, এরপর অটো ডিলিট হয় — ক্লিপগুলো ডাউনলোড করে নাও।`
+                : `Export records are kept for ${RETENTION_DAYS} days and automatically deleted after that. Please download your clips.`}
+            </p>
             {clips.map((clip, i) => (
               <ClipCard
                 key={i}
