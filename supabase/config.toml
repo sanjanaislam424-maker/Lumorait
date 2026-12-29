@@ -33,3 +33,11 @@ entrypoint = "./functions/delete-user-account/index.ts"
 [functions.admin-reset-password]
 verify_jwt = true
 entrypoint = "./functions/admin-reset-password/index.ts"
+
+[functions.shorts-test-and-save-key]
+verify_jwt = false
+entrypoint = "./functions/shorts-test-and-save-key/index.ts"
+
+[functions.shorts-analyze-video]
+verify_jwt = false
+entrypoint = "./functions/shorts-analyze-video/index.ts"

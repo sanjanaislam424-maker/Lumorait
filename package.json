@@ -11,6 +11,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.app.json"
   },
   "dependencies": {
+    "@ffmpeg/ffmpeg": "^0.13.0",
+    "@ffmpeg/util": "^0.13.0",
     "@supabase/supabase-js": "^2.57.4",
     "framer-motion": "^14.4.0",
     "lucide-react": "^0.446.0",
