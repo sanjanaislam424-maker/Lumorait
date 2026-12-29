@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { Users, ShieldCheck, DollarSign, Gavel, Settings, Bell, BarChart3, Check, X, Ticket, FileWarning, Search, Lock, UserCog, ListChecks, Pause, Play, Trash2, Edit2, Plus, Upload, Image as ImageIcon, Video, Zap, Crown, Bot, Key, MessageSquare, Megaphone, Award, Send, Activity, FlaskConical, Sparkles, RefreshCw, Star, Bug, Lightbulb, Gift } from 'lucide-react';
+import { Users, ShieldCheck, DollarSign, Gavel, Settings, Bell, BarChart3, Check, X, Ticket, FileWarning, Search, Lock, UserCog, ListChecks, Pause, Play, Trash2, Edit2, Plus, Upload, Image as ImageIcon, Video, Zap, Crown, Bot, Key, MessageSquare, Megaphone, Award, Send, Activity, FlaskConical, Sparkles, RefreshCw, Star, Bug, Lightbulb, Gift, Clapperboard, Eye, EyeOff } from 'lucide-react';
 import { UsageChart } from '@/components/UsageChart';
 import { useApp } from '@/lib/AppContext';
 import { supabase, Profile, TxRow } from '@/lib/supabase';
@@ -16,7 +16,7 @@ import { uploadBrandingImage } from '@/lib/upload';
 import { invalidateAiCopyCache } from '@/lib/microcopy';
 import { invalidateDailyAiCache } from '@/lib/useDailyAiContent';
 
-type AdminTab = 'overview' | 'users' | 'staff' | 'verifications' | 'finance' | 'disputes' | 'settings' | 'broadcast' | 'promo' | 'appeals' | 'tasks' | 'ai_keys' | 'ai_prompt' | 'ai_content' | 'support_chats' | 'ad_campaigns' | 'badges';
+type AdminTab = 'overview' | 'users' | 'staff' | 'verifications' | 'finance' | 'disputes' | 'settings' | 'broadcast' | 'promo' | 'appeals' | 'tasks' | 'ai_keys' | 'ai_prompt' | 'ai_content' | 'support_chats' | 'ad_campaigns' | 'badges' | 'shorts_keys';
 
 const PERM_KEYS = [
   'manage_deposits',
@@ -48,6 +48,7 @@ const TAB_PERMISSIONS: Record<AdminTab, PermKey | null> = {
   ad_campaigns: 'moderate_tasks',
   badges: 'system_settings',
   ai_content: 'system_settings',
+  shorts_keys: 'system_settings',
 };
 
 function hasPermission(profile: Profile | null, perm: PermKey | null): boolean {
@@ -82,6 +83,7 @@ export function Admin() {
     { key: 'appeals', icon: <FileWarning size={16} />, label: t('kycAppeals') },
     { key: 'tasks', icon: <ListChecks size={16} />, label: t('taskManagement') },
     { key: 'ai_keys', icon: <Key size={16} />, label: 'API Keys' },
+    { key: 'shorts_keys', icon: <Clapperboard size={16} />, label: 'Shorts Keys' },
     { key: 'ai_prompt', icon: <Bot size={16} />, label: 'AI Prompt' },
     { key: 'support_chats', icon: <MessageSquare size={16} />, label: 'Support' },
     { key: 'badges', icon: <Award size={16} />, label: 'Badges' },
@@ -125,6 +127,7 @@ export function Admin() {
       {activeTab === 'appeals' && <AppealsTab />}
       {activeTab === 'tasks' && <TaskManagementTab />}
       {activeTab === 'ai_keys' && <AiKeysTab />}
+      {activeTab === 'shorts_keys' && <ShortsKeysTab />}
       {activeTab === 'ai_prompt' && <AiPromptTab />}
       {activeTab === 'support_chats' && <SupportChatsTab />}
       {activeTab === 'ad_campaigns' && <AdCampaignsTab />}
@@ -1877,6 +1880,196 @@ function AiKeysTab() {
         </div>
       </Modal>
     </div>
+  );
+}
+
+
+function ShortsKeysTab() {
+  const { notify } = useToast();
+  const [keys, setKeys] = useState<any[]>([]);
+  const [revealed, setRevealed] = useState<Record<string, boolean>>({});
+  const [loading, setLoading] = useState(true);
+
+  const load = async () => {
+    setLoading(true);
+    const { data } = await supabase.from('shorts_api_keys').select('*').order('created_at', { ascending: false });
+    setKeys((data as any[]) || []);
+    setLoading(false);
+  };
+  useEffect(() => { load(); }, []);
+
+  const toggleActive = async (row: any) => {
+    const { error } = await supabase.from('shorts_api_keys').update({ is_active: !row.is_active }).eq('id', row.id);
+    if (error) { notify(error.message, 'error'); return; }
+    notify(row.is_active ? 'Key deactivated' : 'Key activated', 'success');
+    load();
+  };
+
+  const removeKey = async (row: any) => {
+    const { error } = await supabase.from('shorts_api_keys').delete().eq('id', row.id);
+    if (error) { notify(error.message, 'error'); return; }
+    notify('Key deleted', 'success');
+    load();
+  };
+
+  const maskKey = (k: string) => `${k.slice(0, 8)}${'•'.repeat(Math.max(4, k.length - 12))}${k.slice(-4)}`;
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <div className="flex items-center gap-2 mb-2">
+          <Clapperboard size={18} className="text-amber-400" />
+          <h3 className="font-semibold text-white">AI Shorts — API Key Pool ({keys.length})</h3>
+        </div>
+        <p className="text-xs text-slate-400 mb-3">
+          Keys submitted by users for the AI Shorts Editor. The analyzer rotates through active keys (least-recently-used first) and updates usage automatically. Users can add keys but only admins can view, toggle, or delete them.
+        </p>
+        {loading ? (
+          <p className="text-sm text-slate-400 py-6 text-center">Loading keys...</p>
+        ) : keys.length === 0 ? (
+          <EmptyState message="No keys submitted yet" icon={<Clapperboard size={24} />} />
+        ) : (
+          <div className="space-y-2 max-h-[30rem] overflow-y-auto">
+            {keys.map((row) => (
+              <div key={row.id} className={`bg-slate-800/50 border rounded-xl p-3 ${row.is_active ? 'border-emerald-500/30' : 'border-white/10 opacity-70'}`}>
+                <div className="flex items-center gap-3">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm text-white font-mono truncate">{revealed[row.id] ? row.api_key : maskKey(row.api_key)}</p>
+                    <p className="text-xs text-slate-400 truncate">
+                      {row.added_by_email || row.added_by_user_id?.slice(0, 8) || 'Unknown'}
+                      <span className="text-slate-600"> • {new Date(row.created_at).toLocaleDateString()}</span>
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setRevealed((prev) => ({ ...prev, [row.id]: !prev[row.id] }))}
+                    className="p-2 rounded-lg text-slate-400 hover:text-white transition"
+                    aria-label={revealed[row.id] ? 'Hide key' : 'Show key'}
+                  >
+                    {revealed[row.id] ? <EyeOff size={14} /> : <Eye size={14} />}
+                  </button>
+                  <Button variant="ghost" className="text-xs px-2 py-1" onClick={() => toggleActive(row)}>
+                    {row.is_active ? <><Pause size={12} /> Active</> : <><Play size={12} /> Off</>}
+                  </Button>
+                  <Button variant="danger" className="text-xs px-2 py-1" onClick={() => removeKey(row)}><Trash2 size={12} /></Button>
+                </div>
+                <div className="flex items-center gap-3 mt-2 text-[10px] text-slate-500">
+                  <span className="flex items-center gap-1"><Activity size={10} /> {row.usage_count ?? 0} analyses</span>
+                  {row.last_used_at && <span>last used {new Date(row.last_used_at).toLocaleString()}</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+      <ShortsPlansSection />
+    </div>
+  );
+}
+
+const SHORTS_PLAN_LIMITS: Record<string, number> = { free: 3, pro: 30, vip: 100 };
+
+function ShortsPlansSection() {
+  const { notify } = useToast();
+  const [rows, setRows] = useState<any[]>([]);
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  const load = async () => {
+    setLoading(true);
+    const { data } = await supabase
+      .from('profiles')
+      .select('id, full_name, phone, email, role, membership_tier, generations_used, generation_limit, limit_reset_at, editor_unlocked')
+      .order('created_at', { ascending: false })
+      .limit(200);
+    setRows((data as any[]) || []);
+    setLoading(false);
+  };
+  useEffect(() => { load(); }, []);
+
+  const filtered = rows.filter((u) => {
+    if (!search.trim()) return true;
+    const q = search.toLowerCase();
+    return (u.full_name || '').toLowerCase().includes(q)
+      || (u.phone || '').includes(q)
+      || (u.email || '').toLowerCase().includes(q)
+      || u.id.toLowerCase().includes(q);
+  });
+
+  const setPlan = async (u: any, plan: string) => {
+    const limit = SHORTS_PLAN_LIMITS[plan] ?? 3;
+    const { error } = await supabase
+      .from('profiles')
+      .update({ membership_tier: plan, generation_limit: limit, generations_used: 0, limit_reset_at: new Date(Date.now() + 30 * 864e5).toISOString() })
+      .eq('id', u.id);
+    if (error) { notify(error.message, 'error'); return; }
+    notify(`Plan set to ${plan} (limit ${limit}/mo, usage reset)`, 'success');
+    load();
+  };
+
+  const resetUsage = async (u: any) => {
+    const { error } = await supabase.from('profiles').update({ generations_used: 0 }).eq('id', u.id);
+    if (error) { notify(error.message, 'error'); return; }
+    notify('Monthly usage reset', 'success');
+    load();
+  };
+
+  return (
+    <Card>
+      <div className="flex items-center gap-2 mb-2">
+        <Users size={18} className="text-amber-400" />
+        <h3 className="font-semibold text-white">Users & Plans — Shorts Editor</h3>
+      </div>
+      <p className="text-xs text-slate-400 mb-3">
+        Change a user's plan to update their monthly analysis limit (Free 3, Pro 30, VIP 100) and reset their usage.
+      </p>
+      <div className="relative mb-3">
+        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search by name, phone, email, or user ID"
+          className="w-full bg-slate-700 border border-white/10 rounded-xl pl-9 pr-3 py-2.5 text-white text-sm outline-none focus:border-amber-500/50"
+        />
+      </div>
+      {loading ? (
+        <p className="text-sm text-slate-400 py-6 text-center">Loading users...</p>
+      ) : filtered.length === 0 ? (
+        <EmptyState message="No users match" icon={<Users size={24} />} />
+      ) : (
+        <div className="space-y-2 max-h-[30rem] overflow-y-auto">
+          {filtered.map((u) => (
+            <div key={u.id} className="bg-slate-800/50 border border-white/10 rounded-xl p-3">
+              <div className="flex items-center gap-3 flex-wrap">
+                <div className="flex-1 min-w-[10rem]">
+                  <p className="text-sm text-white font-medium truncate">{u.full_name || u.phone || 'User'}</p>
+                  <p className="text-xs text-slate-500 truncate">{u.email || u.phone || u.id}</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    <span className="capitalize font-medium text-amber-300">{u.membership_tier || 'free'}</span>
+                    {' • '}{u.generations_used ?? 0}/{u.generation_limit ?? 3} used
+                    {' • '}{u.editor_unlocked ? 'unlocked' : 'locked'}
+                  </p>
+                </div>
+                <div className="flex gap-1">
+                  {['free', 'pro', 'vip'].map((plan) => (
+                    <Button
+                      key={plan}
+                      variant={(u.membership_tier || 'free') === plan ? 'primary' : 'ghost'}
+                      className="text-[10px] px-2 py-1 capitalize"
+                      onClick={() => setPlan(u, plan)}
+                    >
+                      {plan}
+                    </Button>
+                  ))}
+                  <Button variant="secondary" className="text-[10px] px-2 py-1" onClick={() => resetUsage(u)}>
+                    Reset usage
+                  </Button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
   );
 }
 

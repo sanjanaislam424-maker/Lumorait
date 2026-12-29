@@ -3,9 +3,9 @@ import {
   Film, Upload, Link2, Wand2, Download, Loader2, KeyRound,
   ExternalLink, Clapperboard, Gauge, CheckCircle2, FileVideo, Settings2,
 } from 'lucide-react';
-import { supabaseUrl, supabaseAnonKey } from '@/lib/supabase';
+import { supabase, supabaseUrl, supabaseAnonKey } from '@/lib/supabase';
 import { useApp } from '@/lib/AppContext';
-import { Card, Button, Input, Modal } from '@/components/ui';
+import { Card, Button, Modal } from '@/components/ui';
 import { useToast } from '@/components/Toast';
 
 const VIDEO_FETCH_API_URL = (import.meta.env.VITE_VIDEO_FETCH_API_URL as string | undefined) ?? '';
@@ -55,39 +55,67 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
   return lines;
 }
 
-// Render one caption card as PNG (canvas keeps Bangla conjuncts intact).
-function captionToPngBase64(text: string): { base64: string; width: number; height: number } {
-  const width = 1000;
-  const height = 160;
+function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.arcTo(x + w, y, x + w, y + r, r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+  ctx.lineTo(x + r, y + h);
+  ctx.arcTo(x, y + h, x, y + h - r, r);
+  ctx.lineTo(x, y + r);
+  ctx.arcTo(x, y, x + r, y, r);
+  ctx.closePath();
+}
+
+// Captions render on canvas (PNG overlays) so Bangla conjuncts never break in drawtext.
+function captionToPngBase64(text: string): string {
+  const width = 1080;
+  const height = 200;
   const cnv = document.createElement('canvas');
   cnv.width = width;
   cnv.height = height;
   const ctx = cnv.getContext('2d');
-  if (!ctx) return { base64: '', width, height };
-  ctx.font = 'bold 52px "Noto Sans Bengali", "Hind Siliguri", "Segoe UI", sans-serif';
+  if (!ctx) return '';
+  ctx.font = 'bold 54px "Noto Sans Bengali", "Hind Siliguri", "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const lines = wrapText(ctx, text, 920).slice(0, 2);
-  const bgHeight = lines.length * 64 + 28;
+  const lines = wrapText(ctx, text, 940).slice(0, 2);
+  const bgHeight = lines.length * 68 + 30;
+  const by = height - bgHeight - 6;
   ctx.fillStyle = 'rgba(0,0,0,0.55)';
-  const r = 18;
-  const bx = (width - 960) / 2 + 20;
-  const by = height - bgHeight - 8;
-  ctx.beginPath();
-  ctx.roundRect(bx, by, 920, bgHeight, r);
+  roundedRect(ctx, 60, by, width - 120, bgHeight, 20);
   ctx.fill();
-  ctx.fillStyle = '#ffffff';
+  ctx.lineWidth = 7;
   ctx.strokeStyle = 'rgba(0,0,0,0.9)';
-  ctx.lineWidth = 6;
+  ctx.fillStyle = '#ffffff';
   lines.forEach((line, li) => {
-    const y = by + 34 + li * 64;
+    const y = by + 36 + li * 68;
     ctx.strokeText(line, width / 2, y);
     ctx.fillText(line, width / 2, y);
   });
-  return { base64: cnv.toDataURL('image/png').split(',')[1] ?? '', width, height };
+  return cnv.toDataURL('image/png').split(',')[1] ?? '';
 }
 
-//Singleton loader for FFmpeg.wasm core.
+function watermarkToPngBase64(): string {
+  const cnv = document.createElement('canvas');
+  cnv.width = 300;
+  cnv.height = 64;
+  const ctx = cnv.getContext('2d');
+  if (!ctx) return '';
+  ctx.font = 'bold 32px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  roundedRect(ctx, 0, 8, 300, 48, 24);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.fillText('lumorait', 150, 33);
+  return cnv.toDataURL('image/png').split(',')[1] ?? '';
+}
+
+// Singleton loader for FFmpeg.wasm core (SharedArrayBuffer needs COOP/COEP headers).
 let ffmpegSingleton: Promise<any> | null = null;
 function loadFFmpeg(onProgress?: (p: number) => void): Promise<any> {
   if (!ffmpegSingleton) {
@@ -105,6 +133,11 @@ function loadFFmpeg(onProgress?: (p: number) => void): Promise<any> {
     })();
   }
   return ffmpegSingleton;
+}
+
+async function getAccessToken(): Promise<string | null> {
+  const { data } = await supabase.auth.getSession();
+  return data.session?.access_token ?? null;
 }
 
 export function ShortsEditor() {
@@ -166,6 +199,11 @@ export function ShortsEditor() {
       );
       return;
     }
+    const token = await getAccessToken();
+    if (!token) {
+      notify(lang === 'bn' ? 'আবার লগইন করো।' : 'Please sign in again.', 'error');
+      return;
+    }
     setAnalyzing(true);
     try {
       const buf = await file.arrayBuffer();
@@ -180,7 +218,8 @@ export function ShortsEditor() {
       const res = await fetch(`${supabaseUrl}/functions/v1/shorts-analyze-video`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${supabaseAnonKey}`,
+          Authorization: `Bearer ${token}`,
+          Apikey: supabaseAnonKey,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ videoBase64: base64, mimeType: file.type || 'video/mp4' }),
@@ -211,12 +250,17 @@ export function ShortsEditor() {
 
   const submitKey = async () => {
     if (!keyInput.trim() || keySubmitting) return;
+    const token = await getAccessToken();
+    if (!token) {
+      setKeyError(lang === 'bn' ? 'আবার লগইন করো।' : 'Please sign in again.');
+      return;
+    }
     setKeySubmitting(true);
     setKeyError(null);
     try {
       const res = await fetch(`${supabaseUrl}/functions/v1/shorts-test-and-save-key`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${supabaseAnonKey}`, 'Content-Type': 'application/json' },
+        headers: { Authorization: `Bearer ${token}`, Apikey: supabaseAnonKey, 'Content-Type': 'application/json' },
         body: JSON.stringify({ apiKey: keyInput.trim() }),
       });
       const body = await res.json().catch(() => null);
@@ -264,69 +308,77 @@ export function ShortsEditor() {
       const start = timeToSeconds(clip.start_time);
       const end = timeToSeconds(clip.end_time);
       const duration = Math.max(1, end - start);
+      const showWatermark = tier !== 'vip';
 
-      const watermark = tier !== 'vip';
-      const filters: string[] = ['crop=ih*9/16:ih', 'scale=1080:1920', 'fps=30'];
+      // Overlay inputs: [0] = video, then watermark and caption PNGs.
+      const extraInputs: string[] = [];
+      const chains: string[] = [];
+      let prev = 'base';
+      let inputIdx = 0;
 
-      if (watermark) {
-        const wm = document.createElement('canvas');
-        wm.width = 300;
-        wm.height = 64;
-        const wctx = wm.getContext('2d');
-        if (wctx) {
-          wctx.font = 'bold 34px "Segoe UI", sans-serif';
-          wctx.textAlign = 'center';
-          wctx.textBaseline = 'middle';
-          wctx.fillStyle = 'rgba(0,0,0,0.45)';
-          wctx.beginPath();
-          wctx.roundRect(0, 8, 300, 48, 24);
-          wctx.fill();
-          wctx.fillStyle = 'rgba(255,255,255,0.9)';
-          wctx.fillText('lumorait', 150, 33);
-          const wmB64 = wm.toDataURL('image/png').split(',')[1] ?? '';
+      chains.push('[0:v]crop=ih*9/16:ih,scale=1080:1920,fps=30[base]');
+
+      if (showWatermark) {
+        const wmB64 = watermarkToPngBase64();
+        if (wmB64) {
+          inputIdx += 1;
           await ffmpeg.writeFile('wm.png', base64ToUint8(wmB64));
-          filters.push('overlay=1080-320:40');
+          extraInputs.push('-i', 'wm.png');
+          const next = `v${inputIdx}`;
+          chains.push(`[${prev}][${inputIdx}:v]overlay=1080-320:40[${next}]`);
+          prev = next;
         }
       }
 
-      // Caption overlays: enable between start/end offsets within the trimmed clip.
       const caps = clip.captions.slice(0, 40);
-      const overlayChain: string[] = [];
+      const written: string[] = [];
       for (let i = 0; i < caps.length; i++) {
         const cap = caps[i];
         if (!cap?.text?.trim()) continue;
-        const png = captionToPngBase64(cap.text);
-        if (!png.base64) continue;
+        const pngB64 = captionToPngBase64(cap.text);
+        if (!pngB64) continue;
         const fname = `cap${i}.png`;
-        await ffmpeg.writeFile(fname, base64ToUint8(png.base64));
-        const from = Math.max(0, cap.start - start);
-        const to = Math.max(from + 0.1, cap.end - start);
-        overlayChain.push(
-          i === 0 && !watermark
-            ? `overlay=0:0:enable='between(t,${from.toFixed(2)},${to.toFixed(2)})'`
-            : `overlay=(main_w-overlay_w)/2:main_h-overlay_h-140:enable='between(t,${from.toFixed(2)},${to.toFixed(2)})'`
+        await ffmpeg.writeFile(fname, base64ToUint8(pngB64));
+        written.push(fname);
+        inputIdx += 1;
+        const from = Math.max(0, (cap.start || 0) - start);
+        const to = Math.max(from + 0.1, (cap.end || cap.start || 0) - start);
+        const next = `v${inputIdx}`;
+        chains.push(
+          `[${prev}][${inputIdx}:v]overlay=(main_w-overlay_w)/2:main_h-overlay_h-120:enable='between(t,${from.toFixed(2)},${to.toFixed(2)})'[${next}]`
         );
+        prev = next;
       }
 
-      const filterStr = watermark
-        ? `${filters[0]},${filters[1]},${filters[2]},overlay=1080-320:40`
-        : `${filters[0]},${filters[1]},${filters[2]}`;
-
-      // Simpler robust pipeline: crop+scale only; overlays chained when present.
-      const fullFilter = overlayChain.length > 0
-        ? [filters[0], filters[1], filters[2], ...overlayChain].join(',')
-        : filterStr;
-
-      await ffmpeg.exec([
+      const hasOverlays = inputIdx > 0;
+      const commonArgs = [
         '-ss', String(start),
         '-t', String(duration),
         '-i', inputName,
-        '-vf', fullFilter,
-        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
-        '-c:a', 'aac', '-b:a', '128k',
-        '-movflags', '+faststart',
-        'output.mp4',
-      ]);
+        ...extraInputs,
+      ];
+
+      if (hasOverlays) {
+        chains.push(`[${prev}]format=yuv420p[vout]`);
+        await ffmpeg.exec([
+          ...commonArgs,
+          '-filter_complex', chains.join(';'),
+          '-map', '[vout]', '-map', '0:a?',
+          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
+          '-c:a', 'aac', '-b:a', '128k',
+          '-movflags', '+faststart',
+          'output.mp4',
+        ]);
+      } else {
+        await ffmpeg.exec([
+          ...commonArgs,
+          '-vf', 'crop=ih*9/16:ih,scale=1080:1920,fps=30,format=yuv420p',
+          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
+          '-c:a', 'aac', '-b:a', '128k',
+          '-movflags', '+faststart',
+          'output.mp4',
+        ]);
+      }
 
       const data = await ffmpeg.readFile('output.mp4');
       const blob = new Blob([data as BlobPart], { type: 'video/mp4' });
@@ -339,8 +391,8 @@ export function ShortsEditor() {
 
       await ffmpeg.deleteFile(inputName);
       await ffmpeg.deleteFile('output.mp4');
-      for (let i = 0; i < caps.length; i++) await ffmpeg.deleteFile(`cap${i}.png`).catch(() => undefined);
-      if (watermark) await ffmpeg.deleteFile('wm.png').catch(() => undefined);
+      for (const fname of written) await ffmpeg.deleteFile(fname).catch(() => undefined);
+      if (showWatermark) await ffmpeg.deleteFile('wm.png').catch(() => undefined);
 
       notify(lang === 'bn' ? 'এক্সপোর্ট সম্পন্ন!' : 'Export complete!', 'success');
     } catch (err) {
@@ -380,11 +432,12 @@ export function ShortsEditor() {
               <ExternalLink size={14} />
             </a>
             <div className="max-w-md mx-auto space-y-3 text-left">
-              <Input
-                label={lang === 'bn' ? 'Gemini API কী' : 'Gemini API key'}
+              <label className="text-xs text-slate-400 block">{lang === 'bn' ? 'Gemini API কী' : 'Gemini API key'}</label>
+              <input
                 value={keyInput}
-                onChange={setKeyInput}
+                onChange={(e) => setKeyInput(e.target.value)}
                 placeholder="AIza..."
+                className="w-full bg-slate-700 border border-white/10 rounded-xl px-3 py-2.5 text-white text-sm outline-none focus:border-amber-400/50"
               />
               {keyError && (
                 <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">{keyError}</p>
@@ -396,8 +449,8 @@ export function ShortsEditor() {
               </Button>
               <p className="text-[11px] text-slate-500">
                 {lang === 'bn'
-                  ? 'একাধিক কী দিতে পারো — প্রতিটির পর এডিটর সেটিংসে "আরেকটি কী যোগ করো"।'
-                  : 'You can submit multiple keys — use "Add another API key" in the editor after the first.'}
+                  ? 'একাধিক কী দিতে পারো — আনলকের পর এডিটরে "আরেকটি কী যোগ করো"।'
+                  : 'You can submit multiple keys — use "Add another API key" in the editor after unlocking.'}
               </p>
             </div>
           </div>
@@ -510,7 +563,12 @@ export function ShortsEditor() {
 
       <Modal open={keyModalOpen} onClose={() => setKeyModalOpen(false)} title={lang === 'bn' ? 'API কী যোগ করো' : 'Add API key'}>
         <div className="space-y-3">
-          <Input label="Gemini API key" value={keyInput} onChange={setKeyInput} placeholder="AIza..." />
+          <input
+            value={keyInput}
+            onChange={(e) => setKeyInput(e.target.value)}
+            placeholder="AIza..."
+            className="w-full bg-slate-700 border border-white/10 rounded-xl px-3 py-2.5 text-white text-sm outline-none focus:border-amber-400/50"
+          />
           {keyError && <p className="text-xs text-red-400">{keyError}</p>}
           <Button className="w-full" disabled={!keyInput.trim() || keySubmitting} onClick={submitKey}>
             {keySubmitting
@@ -561,17 +619,20 @@ function ClipCard({ clip, index, objectUrl, watermark, exporting, progress, onEx
   const end = timeToSeconds(clip.end_time);
 
   const seek = (v: number) => {
-    if (videoRef.current) videoRef.current.currentTime = v;
+    if (videoRef.current) videoRef.current.currentTime = Math.max(0, v);
   };
 
   return (
     <div className="bg-slate-800/50 border border-white/10 rounded-2xl p-3 space-y-2">
       <div className="flex items-start gap-2">
         <div className="flex-1">
-          <Input
-            label={lang === 'bn' ? `শর্ট #${index + 1} নাম` : `Short #${index + 1} title`}
+          <label className="text-[10px] text-slate-400 block mb-0.5">
+            {lang === 'bn' ? `শর্ট #${index + 1} নাম` : `Short #${index + 1} title`}
+          </label>
+          <input
             value={clip.title}
-            onChange={(v) => onChange({ ...clip, title: v })}
+            onChange={(e) => onChange({ ...clip, title: e.target.value })}
+            className="w-full bg-slate-700 border border-white/10 rounded-lg px-2 py-1.5 text-white text-sm outline-none focus:border-amber-400/50"
           />
         </div>
         <Button variant="ghost" onClick={onExport} disabled={exporting} className="mt-5 shrink-0">
@@ -593,7 +654,7 @@ function ClipCard({ clip, index, objectUrl, watermark, exporting, progress, onEx
           className="w-full max-h-64 rounded-xl bg-black"
           onTimeUpdate={() => {
             const v = videoRef.current;
-            if (v && v.currentTime >= end) v.currentTime = start;
+            if (v && end > start && v.currentTime >= end) v.currentTime = start;
           }}
         />
       )}

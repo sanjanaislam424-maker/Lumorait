@@ -18,6 +18,7 @@ import { Membership } from '@/views/Membership';
 import { BuyConvert } from '@/views/BuyConvert';
 import { ReferView } from '@/views/Refer';
 import { SupportView } from '@/views/Support';
+import { ShortsEditor } from '@/views/ShortsEditor';
 
 function Main() {
   const { session, profile, loading } = useApp();
@@ -69,6 +70,7 @@ function Main() {
           {view === 'buyconvert' && <BuyConvert />}
           {view === 'refer' && <ReferView />}
           {view === 'support' && <SupportView />}
+          {view === 'shorts' && <ShortsEditor />}
         </motion.div>
       </AnimatePresence>
       {profile.deletion_requested_at && <DeletionPendingModal />}

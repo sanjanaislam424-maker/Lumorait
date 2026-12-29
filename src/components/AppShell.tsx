@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard, ListChecks, Wallet, Gift, Trophy,
   Shield, LogOut, Bell, RefreshCw, Menu, X,
-  ArrowLeftRight, Sparkles, Crown, Bot, Settings as SettingsIcon, MessageCircle,
+  ArrowLeftRight, Sparkles, Crown, Bot, Settings as SettingsIcon, MessageCircle, Clapperboard,
 } from 'lucide-react';
 import { useApp } from '@/lib/AppContext';
 import { Modal, Button, NeonParticles } from './ui';
@@ -14,7 +14,8 @@ import { SettingsModal } from './SettingsModal';
 
 export type View =
   | 'dashboard' | 'tasks' | 'wallet' | 'spin' | 'leaderboard'
-  | 'profile' | 'admin' | 'buyconvert' | 'membership' | 'refer' | 'support';
+  | 'profile' | 'admin' | 'buyconvert' | 'membership' | 'refer' | 'support'
+  | 'shorts';
 
 export function AppShell({ view, setView, children }: { view: View; setView: (v: View) => void; children: ReactNode }) {
   const { t, profile, lang, themeConfig, signOut } = useApp();
@@ -30,6 +31,7 @@ export function AppShell({ view, setView, children }: { view: View; setView: (v:
     { key: 'tasks', icon: <ListChecks size={20} />, label: t('navTasks') },
     { key: 'spin', icon: <Gift size={20} />, label: t('navMysteryBox') },
     { key: 'refer', icon: <Sparkles size={20} />, label: t('navReferEarn') },
+    { key: 'shorts', icon: <Clapperboard size={20} />, label: t('navShorts') },
     { key: 'profile', icon: <Shield size={20} />, label: t('navKyc') },
     { key: 'membership', icon: <Crown size={20} />, label: t('navMembership') },
     { key: 'leaderboard', icon: <Trophy size={20} />, label: t('leaderboard') },
@@ -45,6 +47,7 @@ export function AppShell({ view, setView, children }: { view: View; setView: (v:
     { key: 'tasks', icon: <ListChecks size={20} />, label: t('navTasks') },
     { key: 'spin', icon: <Gift size={20} />, label: t('navMysteryBox') },
     { key: 'refer', icon: <Sparkles size={20} />, label: t('navReferEarn') },
+    { key: 'shorts', icon: <Clapperboard size={20} />, label: t('navShorts') },
     { key: 'support', icon: <MessageCircle size={20} />, label: t('support') },
     { key: 'profile', icon: <Shield size={20} />, label: t('navKyc') },
     { key: 'membership', icon: <Crown size={20} />, label: t('navMembership') },
@@ -203,7 +206,7 @@ export function AppShell({ view, setView, children }: { view: View; setView: (v:
       {/* Bottom nav (compact) */}
       <nav className="fixed bottom-0 left-0 right-0 z-50 neon-card rounded-none border-x-0 border-b-0 backdrop-blur-xl" style={{ borderTop: `1px solid ${themeConfig.border}` }}>
         <div className="max-w-6xl mx-auto flex justify-around items-center h-16">
-          {navItems.filter((_, i) => [0, 1, 3, 4, 10].includes(i)).map((item) => (
+          {navItems.filter((_, i) => [0, 1, 3, 4, 11].includes(i)).map((item) => (
             <button
               key={item.label}
               onClick={() => setView(item.key)}
