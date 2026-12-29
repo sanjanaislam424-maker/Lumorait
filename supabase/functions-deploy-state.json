@@ -36,6 +36,14 @@
     "process-promotion-charges": {
       "hasChanged": false,
       "hash": "637c9994edbb1441c6b1a090bb74fec131f0bbcbc60a257d14db373ba52b60aa"
+    },
+    "shorts-analyze-video": {
+      "hasChanged": false,
+      "hash": "5110e0bfd2543fe6b2e3e16d6eceeb0295286356edcd52d2bba713f535b89a827ac4d35d60f91a17a51602f0e73774322a87a0859f6f123826ff83be5330b989"
+    },
+    "shorts-test-and-save-key": {
+      "hasChanged": false,
+      "hash": "b53bb4edc0900215f9caa078958a98d045cb257e55c11212b1a2c55605e9363d7ac4d35d60f91a17a51602f0e73774322a87a0859f6f123826ff83be5330b989"
     }
   }
 }

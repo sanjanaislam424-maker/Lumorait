@@ -1966,8 +1966,6 @@ function ShortsKeysTab() {
   );
 }
 
-const SHORTS_PLAN_LIMITS: Record<string, number> = { free: 3, pro: 30, vip: 100 };
-
 function ShortsPlansSection() {
   const { notify } = useToast();
   const [rows, setRows] = useState<any[]>([]);
@@ -1978,7 +1976,7 @@ function ShortsPlansSection() {
     setLoading(true);
     const { data } = await supabase
       .from('profiles')
-      .select('id, full_name, phone, email, role, membership_tier, generations_used, generation_limit, limit_reset_at, editor_unlocked')
+      .select('id, full_name, phone, role, membership_tier, generations_used, generation_limit, limit_reset_at, editor_unlocked')
       .order('created_at', { ascending: false })
       .limit(200);
     setRows((data as any[]) || []);
@@ -1996,18 +1994,14 @@ function ShortsPlansSection() {
   });
 
   const setPlan = async (u: any, plan: string) => {
-    const limit = SHORTS_PLAN_LIMITS[plan] ?? 3;
-    const { error } = await supabase
-      .from('profiles')
-      .update({ membership_tier: plan, generation_limit: limit, generations_used: 0, limit_reset_at: new Date(Date.now() + 30 * 864e5).toISOString() })
-      .eq('id', u.id);
+    const { error } = await supabase.rpc('admin_set_shorts_plan', { p_user_id: u.id, p_plan: plan });
     if (error) { notify(error.message, 'error'); return; }
-    notify(`Plan set to ${plan} (limit ${limit}/mo, usage reset)`, 'success');
+    notify(`Plan set to ${plan} (usage reset)`, 'success');
     load();
   };
 
   const resetUsage = async (u: any) => {
-    const { error } = await supabase.from('profiles').update({ generations_used: 0 }).eq('id', u.id);
+    const { error } = await supabase.rpc('admin_reset_shorts_usage', { p_user_id: u.id });
     if (error) { notify(error.message, 'error'); return; }
     notify('Monthly usage reset', 'success');
     load();

@@ -60,6 +60,10 @@ export type Profile = {
   deletion_requested_at: string | null;
   avg_rating: number;
   total_tasks_completed: number;
+  generations_used: number;
+  generation_limit: number;
+  limit_reset_at: string;
+  editor_unlocked: boolean;
   created_at: string;
 };
 
