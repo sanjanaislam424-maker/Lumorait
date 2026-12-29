@@ -15,12 +15,28 @@ export type BuiltinFont = {
 };
 
 export const BUILTIN_FONTS: BuiltinFont[] = [
-  { id: 'hind-siliguri', label: 'Hind Siliguri', family: '"Hind Siliguri"', lang: 'bn', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap' },
-  { id: 'noto-bengali', label: 'Noto Sans Bengali', family: '"Noto Sans Bengali"', lang: 'bn', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;600;700&display=swap' },
-  { id: 'anek-bangla', label: 'Anek Bangla', family: '"Anek Bangla"', lang: 'bn', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@400;600;700&display=swap' },
-  { id: 'tiro-bangla', label: 'Tiro Bangla', family: '"Tiro Bangla"', lang: 'bn', weight: '400', googleCss: 'https://fonts.googleapis.com/css2?family=Tiro+Bangla&display=swap' },
-  { id: 'baloo-da-2', label: 'Baloo Da 2', family: '"Baloo Da 2"', lang: 'bn', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@400;600;700&display=swap' },
-  { id: 'galada', label: 'Galada', family: '"Galada"', lang: 'bn', weight: '400', googleCss: 'https://fonts.googleapis.com/css2?family=Galada&display=swap' },
+  // --- Bengali (10 families, 20 cards via weight/style pairings) ---
+  { id: 'hind-siliguri-bold', label: 'Hind Siliguri Bold', family: '"Hind Siliguri"', lang: 'bn', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@300;400;600;700&display=swap' },
+  { id: 'hind-siliguri-light', label: 'Hind Siliguri Light', family: '"Hind Siliguri"', lang: 'bn', weight: '300', googleCss: 'https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@300;400;600;700&display=swap' },
+  { id: 'noto-bengali-bold', label: 'Noto Sans Bengali', family: '"Noto Sans Bengali"', lang: 'bn', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;600;700;800&display=swap' },
+  { id: 'noto-bengali-extrabold', label: 'Noto Bengali ExtraBold', family: '"Noto Sans Bengali"', lang: 'bn', weight: '800', googleCss: 'https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;600;700;800&display=swap' },
+  { id: 'noto-serif-bengali', label: 'Noto Serif Bengali', family: '"Noto Serif Bengali"', lang: 'bn', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Noto+Serif+Bengali:wght@400;600;700&display=swap' },
+  { id: 'noto-serif-bengali-light', label: 'Noto Serif Light', family: '"Noto Serif Bengali"', lang: 'bn', weight: '400', googleCss: 'https://fonts.googleapis.com/css2?family=Noto+Serif+Bengali:wght@400;600;700&display=swap' },
+  { id: 'anek-bangla-bold', label: 'Anek Bangla Bold', family: '"Anek Bangla"', lang: 'bn', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@400;500;600;700;800&display=swap' },
+  { id: 'anek-bangla-medium', label: 'Anek Bangla Medium', family: '"Anek Bangla"', lang: 'bn', weight: '500', googleCss: 'https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@400;500;600;700;800&display=swap' },
+  { id: 'tiro-bangla', label: 'Tiro Bangla Classic', family: '"Tiro Bangla"', lang: 'bn', weight: '400', googleCss: 'https://fonts.googleapis.com/css2?family=Tiro+Bangla:ital@0;1&display=swap' },
+  { id: 'tiro-bangla-italic', label: 'Tiro Bangla Italic', family: '"Tiro Bangla"', lang: 'bn', weight: '400', googleCss: 'https://fonts.googleapis.com/css2?family=Tiro+Bangla:ital@1&display=swap' },
+  { id: 'baloo-da-2-bold', label: 'Baloo Da 2 Rounded', family: '"Baloo Da 2"', lang: 'bn', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@400;500;600;700;800&display=swap' },
+  { id: 'baloo-da-2-medium', label: 'Baloo Da 2 Medium', family: '"Baloo Da 2"', lang: 'bn', weight: '500', googleCss: 'https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@400;500;600;700;800&display=swap' },
+  { id: 'galada', label: 'Galada Handwriting', family: '"Galada"', lang: 'bn', weight: '400', googleCss: 'https://fonts.googleapis.com/css2?family=Galada&display=swap' },
+  { id: 'mina', label: 'Mina Clean', family: '"Mina"', lang: 'bn', weight: '400', googleCss: 'https://fonts.googleapis.com/css2?family=Mina:wght@400;700&display=swap' },
+  { id: 'mina-bold', label: 'Mina Bold', family: '"Mina"', lang: 'bn', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Mina:wght@400;700&display=swap' },
+  { id: 'atma-light', label: 'Atma Light', family: '"Atma"', lang: 'bn', weight: '300', googleCss: 'https://fonts.googleapis.com/css2?family=Atma:wght@300;400;500;600;700&display=swap' },
+  { id: 'atma-bold', label: 'Atma Playful', family: '"Atma"', lang: 'bn', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Atma:wght@300;400;500;600;700&display=swap' },
+  { id: 'alkatra-medium', label: 'Alkatra Medium', family: '"Alkatra"', lang: 'bn', weight: '500', googleCss: 'https://fonts.googleapis.com/css2?family=Alkatra:wght@400;500;600;700&display=swap' },
+  { id: 'alkatra-bold', label: 'Alkatra Bold', family: '"Alkatra"', lang: 'bn', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Alkatra:wght@400;500;600;700&display=swap' },
+  { id: 'hind-siliguri-medium', label: 'Hind Siliguri Medium', family: '"Hind Siliguri"', lang: 'bn', weight: '500', googleCss: 'https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@300;400;500;600;700&display=swap' },
+  // --- English (20 families) ---
   { id: 'inter', label: 'Inter', family: '"Inter"', lang: 'en', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&display=swap' },
   { id: 'poppins', label: 'Poppins', family: '"Poppins"', lang: 'en', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;900&display=swap' },
   { id: 'montserrat', label: 'Montserrat', family: '"Montserrat"', lang: 'en', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;900&display=swap' },
@@ -29,6 +45,18 @@ export const BUILTIN_FONTS: BuiltinFont[] = [
   { id: 'oswald', label: 'Oswald', family: '"Oswald"', lang: 'en', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Oswald:wght@400;600;700&display=swap' },
   { id: 'playfair', label: 'Playfair Display', family: '"Playfair Display"', lang: 'en', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&display=swap' },
   { id: 'roboto-condensed', label: 'Roboto Condensed', family: '"Roboto Condensed"', lang: 'en', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@400;700&display=swap' },
+  { id: 'plus-jakarta-sans', label: 'Plus Jakarta Sans', family: '"Plus Jakarta Sans"', lang: 'en', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap' },
+  { id: 'raleway', label: 'Raleway', family: '"Raleway"', lang: 'en', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Raleway:wght@400;600;700;900&display=swap' },
+  { id: 'merriweather', label: 'Merriweather', family: '"Merriweather"', lang: 'en', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Merriweather:wght@400;700;900&display=swap' },
+  { id: 'barlow-condensed', label: 'Barlow Condensed', family: '"Barlow Condensed"', lang: 'en', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700&display=swap' },
+  { id: 'teko', label: 'Teko', family: '"Teko"', lang: 'en', weight: '600', googleCss: 'https://fonts.googleapis.com/css2?family=Teko:wght@400;500;600;700&display=swap' },
+  { id: 'archivo-black', label: 'Archivo Black', family: '"Archivo Black"', lang: 'en', weight: '400', googleCss: 'https://fonts.googleapis.com/css2?family=Archivo+Black&display=swap' },
+  { id: 'space-grotesk', label: 'Space Grotesk', family: '"Space Grotesk"', lang: 'en', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;600;700&display=swap' },
+  { id: 'dm-sans', label: 'DM Sans', family: '"DM Sans"', lang: 'en', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,700;9..40,900&display=swap' },
+  { id: 'outfit', label: 'Outfit', family: '"Outfit"', lang: 'en', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;900&display=swap' },
+  { id: 'syne', label: 'Syne', family: '"Syne"', lang: 'en', weight: '700', googleCss: 'https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&display=swap' },
+  { id: 'permanent-marker', label: 'Permanent Marker', family: '"Permanent Marker"', lang: 'en', weight: '400', googleCss: 'https://fonts.googleapis.com/css2?family=Permanent+Marker&display=swap' },
+  { id: 'pacifico', label: 'Pacifico', family: '"Pacifico"', lang: 'en', weight: '400', googleCss: 'https://fonts.googleapis.com/css2?family=Pacifico&display=swap' },
 ];
 
 export type CustomFont = { id: string; label: string; family: string; lang: CaptionLang };
@@ -36,7 +64,7 @@ export type CustomFont = { id: string; label: string; family: string; lang: Capt
 export type VisualStyleId =
   | 'bold_pop' | 'karaoke' | 'boxed_pill' | 'neon_glow' | 'clean_minimal'
   | 'thick_outline' | 'gradient_accent' | 'cinema' | 'dark_glass'
-  | 'yellow_impact' | 'two_tone_shadow';
+  | 'yellow_impact' | 'two_tone_shadow' | 'sticker_badge';
 
 export type VisualStyleDef = {
   id: VisualStyleId;
@@ -61,6 +89,7 @@ export const VISUAL_STYLES: VisualStyleDef[] = [
   { id: 'dark_glass', label: 'Dark Glass Card', primaryColor: '#f8fafc', highlightColor: '#38bdf8', boxEnabled: true, boxColor: 'rgba(15,23,42,0.66)', outline: 0, shadow: 'soft' },
   { id: 'yellow_impact', label: 'Yellow Impact', primaryColor: '#facc15', highlightColor: '#111827', boxEnabled: false, boxColor: 'rgba(0,0,0,0)', outline: 12, shadow: 'hard' },
   { id: 'two_tone_shadow', label: 'Two-Tone Shadow', primaryColor: '#ffffff', highlightColor: '#ef4444', boxEnabled: false, boxColor: 'rgba(0,0,0,0)', outline: 0, shadow: 'hard' },
+  { id: 'sticker_badge', label: 'Sticker Badge', primaryColor: '#111827', highlightColor: '#f97316', boxEnabled: true, boxColor: 'rgba(255,255,255,0.94)', outline: 0, shadow: 'soft' },
 ];
 
 export function getVisualStyle(id: VisualStyleId): VisualStyleDef {
@@ -104,7 +133,7 @@ export type CaptionStudioConfig = {
 
 export const DEFAULT_STUDIO: CaptionStudioConfig = {
   lang: 'bn',
-  fontId: 'noto-bengali',
+  fontId: 'noto-bengali-bold',
   visualStyle: 'bold_pop',
   animation: 'pop_bounce',
   primaryColor: '#ffffff',
