@@ -1,7 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders, jsonResponse } from "../_shared/gemini.ts";
 
-// Analyzes an uploaded long video with Gemini 2.5 Flash and returns 4-6
+// Analyzes an uploaded long video with Gemini flash models and returns 4-6
 // viral short-clip suggestions with synced captions.
 //
 // Key handling: pulls the whole active pool from `shorts_api_keys` with the
@@ -13,7 +13,8 @@ import { corsHeaders, jsonResponse } from "../_shared/gemini.ts";
 // inline). Response: { ok: true, clips: [{ title, start_time, end_time,
 // captions: [{ start, end, text }] }] }.
 
-const MODELS = ["gemini-2.5-flash"];
+const GEMINI_MODEL = "gemini-3.5-flash-lite";
+const MODELS = [GEMINI_MODEL];
 const TIMEOUT_MS = 120_000;
 const MAX_INLINE_BYTES = 15 * 1024 * 1024;
 
@@ -46,6 +47,58 @@ function getServiceClient() {
   );
 }
 
+async function generateContent(
+  apiKey: string,
+  model: string,
+  videoBase64: string,
+  mimeType: string,
+  signal: AbortSignal
+): Promise<Response> {
+  return fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify({
+        contents: [{
+          role: "user",
+          parts: [
+            { text: PROMPT },
+            { inlineData: { mimeType, data: videoBase64 } },
+          ],
+        }],
+        generationConfig: { temperature: 0.6, maxOutputTokens: 8192, responseMimeType: "application/json" },
+      }),
+      signal,
+    }
+  );
+}
+
+// First flash model the key can actually use — used when the key's account
+// does not have GEMINI_MODEL available (model-not-found).
+async function firstAvailableFlashModel(apiKey: string): Promise<string | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
+      { signal: controller.signal }
+    );
+    if (!res.ok) return null;
+    const list = await res.json();
+    const names: string[] = (list?.models ?? [])
+      .filter((m: { supportedGenerationMethods?: string[] }) =>
+        (m?.supportedGenerationMethods ?? []).includes("generateContent"))
+      .map((m: { name?: string }) => String(m?.name ?? "").replace(/^models\//, ""))
+      .filter((n: string) => n.includes("flash"));
+    return names[0] ?? null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function analyzeWithKey(
   apiKey: string,
   videoBase64: string,
@@ -54,24 +107,17 @@ async function analyzeWithKey(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify({
-          contents: [{
-            role: "user",
-            parts: [
-              { text: PROMPT },
-              { inlineData: { mimeType, data: videoBase64 } },
-            ],
-          }],
-          generationConfig: { temperature: 0.6, maxOutputTokens: 8192, responseMimeType: "application/json" },
-        }),
-        signal: controller.signal,
+    let res = await generateContent(apiKey, MODELS[0], videoBase64, mimeType, controller.signal);
+
+    // Model not available on this key's account: fall back to the first
+    // flash model the key can actually use, then retry once.
+    if (res.status === 404) {
+      const fallback = await firstAvailableFlashModel(apiKey);
+      if (fallback && !MODELS.includes(fallback)) {
+        res = await generateContent(apiKey, fallback, videoBase64, mimeType, controller.signal);
       }
-    );
+    }
+
     if (!res.ok) {
       const raw = await res.text().catch(() => "");
       let msg = `Gemini error ${res.status}`;

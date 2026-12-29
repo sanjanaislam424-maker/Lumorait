@@ -22,23 +22,22 @@ function getAuthed(req: Request) {
   );
 }
 
-async function testKey(apiKey: string): Promise<{ ok: boolean; message: string; model?: string }> {
+// Key validation lists the account's models instead of invoking a specific
+// model, so any valid Gemini key (free or paid) passes regardless of which
+// model versions it can access.
+async function testKey(apiKey: string): Promise<{ ok: boolean; message: string }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
     const res = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
       {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: "hello" }] }],
-          generationConfig: { maxOutputTokens: 8 },
-        }),
+        method: "GET",
+        headers: { "Content-Type": "application/json" },
         signal: controller.signal,
       }
     );
-    if (res.ok) return { ok: true, message: "Valid", model: "gemini-2.5-flash" };
+    if (res.ok) return { ok: true, message: "Valid" };
     const raw = await res.text().catch(() => "");
     let msg = `Gemini error ${res.status}`;
     try {
