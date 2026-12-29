@@ -164,7 +164,7 @@ Deno.serve(async (req: Request) => {
     const user = userData?.user;
     if (userError || !user) return jsonResponse({ ok: false, message: "Not signed in" }, 401);
 
-    const { videoBase64, mimeType } = await req.json();
+    const { videoBase64, mimeType, useCoins } = await req.json();
     if (!videoBase64 || typeof videoBase64 !== "string") {
       return jsonResponse({ ok: false, message: "No video provided" }, 400);
     }
@@ -177,21 +177,42 @@ Deno.serve(async (req: Request) => {
 
     const service = getServiceClient();
 
-    // 1. Gate: unlocked + quota (server-side atomic check-and-increment happens
-    //    after success; the pre-check here gives an early friendly error).
+    // 1. Gate: unlocked + quota. When the monthly quota is exhausted, the user
+    //    may opt in to pay 1,000 coins instead (any plan). Coins are deducted
+    //    ONLY after a successful analysis — the pre-check here just verifies
+    //    the balance so we can fail fast with a friendly error.
+    const payWithCoins = useCoins === true;
+    const EXTRA_GENERATION_COINS = 1000;
+
     const { data: profile } = await service
       .from("profiles")
-      .select("id, editor_unlocked, generations_used, generation_limit, limit_reset_at")
+      .select("id, editor_unlocked, generations_used, generation_limit, limit_reset_at, lumora_coins")
       .eq("id", user.id)
       .maybeSingle();
     if (!profile) return jsonResponse({ ok: false, message: "Profile not found" }, 404);
     if (!profile.editor_unlocked) {
       return jsonResponse({ ok: false, message: "Editor is locked — connect a Gemini API key first", code: "editor_locked" }, 403);
     }
-    if (profile.limit_reset_at && new Date(profile.limit_reset_at) <= new Date()) {
-      // cycle elapsed; consume() will reset
-    } else if (profile.generations_used >= profile.generation_limit) {
-      return jsonResponse({ ok: false, message: "Monthly limit reached — upgrade your plan for more analyses", code: "quota_exceeded" }, 403);
+
+    const cycleElapsed = profile.limit_reset_at && new Date(profile.limit_reset_at) <= new Date();
+    const quotaExhausted = !cycleElapsed && profile.generations_used >= profile.generation_limit;
+    if (quotaExhausted && !payWithCoins) {
+      return jsonResponse({
+        ok: false,
+        message: "Monthly quota used — retry with coins to continue",
+        code: "quota_exceeded",
+        coinBalance: profile.lumora_coins,
+        extraGenerationCoins: EXTRA_GENERATION_COINS,
+      }, 403);
+    }
+    if (quotaExhausted && payWithCoins && (profile.lumora_coins ?? 0) < EXTRA_GENERATION_COINS) {
+      return jsonResponse({
+        ok: false,
+        message: `Insufficient coins (${EXTRA_GENERATION_COINS} needed)`,
+        code: "insufficient_coins",
+        coinBalance: profile.lumora_coins,
+        extraGenerationCoins: EXTRA_GENERATION_COINS,
+      }, 403);
     }
 
     // 2. Round-robin pool: least-recently-used active key first.
@@ -209,12 +230,30 @@ Deno.serve(async (req: Request) => {
       const result = await analyzeWithKey(k.api_key, cleanBase64, mime);
       if (result.ok) {
         await service.rpc("shorts_touch_key", { p_key_id: k.id });
-        const { data: used, error: consumeError } = await service.rpc("shorts_consume_generation", { p_user_id: user.id });
-        if (consumeError) {
-          console.error("consume_generation failed:", consumeError);
-          return jsonResponse({ ok: false, message: "Analysis succeeded but quota update failed" }, 500);
+        let used: number | null = null;
+        let coinsSpent = 0;
+        if (quotaExhausted && payWithCoins) {
+          // Atomic debit — only after success. Row-locked RPC guarantees the
+          // balance can never go negative.
+          const { data: newBalance, error: spendError } = await service.rpc("shorts_spend_coins", {
+            p_user_id: user.id,
+            p_amount: EXTRA_GENERATION_COINS,
+            p_reason: "extra_video_generation",
+          });
+          if (spendError) {
+            console.error("shorts_spend_coins failed:", spendError);
+            return jsonResponse({ ok: false, message: "Analysis succeeded but the coin deduction failed" }, 500);
+          }
+          coinsSpent = EXTRA_GENERATION_COINS;
+        } else {
+          const { data: usedAfter, error: consumeError } = await service.rpc("shorts_consume_generation", { p_user_id: user.id });
+          if (consumeError) {
+            console.error("consume_generation failed:", consumeError);
+            return jsonResponse({ ok: false, message: "Analysis succeeded but quota update failed" }, 500);
+          }
+          used = usedAfter;
         }
-        return jsonResponse({ ok: true, clips: result.clips, generations_used: used }, 200);
+        return jsonResponse({ ok: true, clips: result.clips, generations_used: used, coins_spent: coinsSpent }, 200);
       }
       lastMessage = result.message;
       await service.rpc("shorts_touch_key", { p_key_id: k.id });

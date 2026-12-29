@@ -45,3 +45,7 @@ entrypoint = "./functions/shorts-analyze-video/index.ts"
 [functions.shorts-analyze-style]
 verify_jwt = false
 entrypoint = "./functions/shorts-analyze-style/index.ts"
+
+[functions.shorts-purchase-watermark-removal]
+verify_jwt = false
+entrypoint = "./functions/shorts-purchase-watermark-removal/index.ts"

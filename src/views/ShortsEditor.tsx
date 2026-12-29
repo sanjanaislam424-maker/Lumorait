@@ -15,6 +15,9 @@ import {
   type CaptionStudioConfig, type CustomFont, type VisualStyleId, type AnimationId, type CaptionLang,
 } from '@/lib/captionStudio';
 
+const EXTRA_GENERATION_COINS = 1000;
+const WATERMARK_REMOVAL_COINS = 300;
+
 const VIDEO_FETCH_API_URL = (import.meta.env.VITE_VIDEO_FETCH_API_URL as string | undefined) ?? '';
 
 export type ShortsClip = {
@@ -150,6 +153,16 @@ export function ShortsEditor() {
   const [customFonts, setCustomFonts] = useState<CustomFont[]>([]);
   const [styleMatched, setStyleMatched] = useState(false);
 
+  // Edit mode: 'auto' = Match Reference Video (AI styles everything, manual
+  // controls hidden); 'manual' = Custom Manual Edit (full Caption Studio).
+  const [editMode, setEditMode] = useState<'auto' | 'manual'>('manual');
+  // When the server reports quota_exceeded, offer a 1,000-coin fallback.
+  const [quotaFallback, setQuotaFallback] = useState<{ balance: number } | null>(null);
+  const [payingWithCoins, setPayingWithCoins] = useState(false);
+  // Paid watermark removal (free/pro): server-verified 300-coin purchase.
+  const [removeWatermark, setRemoveWatermark] = useState(false);
+  const [buyingWatermark, setBuyingWatermark] = useState(false);
+
   // Reference video state
   const [refFile, setRefFile] = useState<File | null>(null);
   const [refUrl, setRefUrl] = useState<string | null>(null);
@@ -232,7 +245,19 @@ export function ShortsEditor() {
     setRefUrl(URL.createObjectURL(f));
   };
 
-  const analyze = async () => {
+  // Mode A: analyze the source video, then automatically match the reference
+  // video's caption style (no manual controls are shown in this mode).
+  const analyzeAuto = async () => {
+    if (!file || analyzing) return;
+    if (!refFile) {
+      notify(lang === 'bn' ? 'আগে রেফারেন্স ভিডিও আপলোড করো।' : 'Upload a reference video first.', 'error');
+      return;
+    }
+    await analyze(true);
+    if (refFile && !refAnalyzing) await analyzeRefStyle();
+  };
+
+  const analyze = async (isAutoRetry = false, useCoinsOverride?: boolean) => {
     if (!file || analyzing) return;
     if (file.size > 15 * 1024 * 1024) {
       notify(
@@ -266,23 +291,41 @@ export function ShortsEditor() {
           Apikey: supabaseAnonKey,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ videoBase64: base64, mimeType: file.type || 'video/mp4' }),
+        body: JSON.stringify({
+          videoBase64: base64,
+          mimeType: file.type || 'video/mp4',
+          useCoins: useCoinsOverride === true,
+        }),
       });
 
       const body = await res.json().catch(() => null);
       if (!res.ok || !body?.ok) {
-        notify(body?.message || `Analysis failed (HTTP ${res.status})`, 'error');
         if (body?.code === 'quota_exceeded') {
-          notify(lang === 'bn' ? 'বেশি বিশ্লেষণের জন্য প্ল্যান আপগ্রেড করো!' : 'Upgrade your plan for more analyses!', 'info');
+          // Offer the 1,000-coin fallback instead of a hard block.
+          setQuotaFallback({ balance: Number(body?.coinBalance ?? profile?.lumora_coins ?? 0) });
+          notify(
+            lang === 'bn' ? 'মাসিক কোটা শেষ — কয়েন দিয়ে চালিয়ে যেতে পারো।' : 'Monthly quota used — you can continue with coins.',
+            'info'
+          );
+        } else {
+          notify(body?.message || `Analysis failed (HTTP ${res.status})`, 'error');
         }
         return;
       }
+      setQuotaFallback(null);
+      if (isAutoRetry) setEditMode('auto');
       const found: ShortsClip[] = Array.isArray(body.clips) ? body.clips : [];
       if (found.length === 0) {
         notify(lang === 'bn' ? 'কোনো শর্টস পাওয়া যায়নি।' : 'No clips were returned.', 'error');
         return;
       }
       setClips(found);
+      if (body.coins_spent > 0) {
+        notify(
+          lang === 'bn' ? `${body.coins_spent} কয়েন কাটা হয়েছে।` : `${body.coins_spent} coins deducted.`,
+          'info'
+        );
+      }
       await refreshProfileSafe();
       notify(lang === 'bn' ? `${found.length}টি শর্টস পাওয়া গেছে!` : `${found.length} shorts found!`, 'success');
     } catch {
@@ -290,6 +333,11 @@ export function ShortsEditor() {
     } finally {
       setAnalyzing(false);
     }
+  };
+
+  const analyzeWithCoins = async () => {
+    setPayingWithCoins(true);
+    try { await analyze(false, true); } finally { setPayingWithCoins(false); }
   };
 
   const analyzeRefStyle = async () => {
@@ -438,7 +486,29 @@ export function ShortsEditor() {
       const start = timeToSeconds(clip.start_time);
       const end = timeToSeconds(clip.end_time);
       const duration = Math.max(1, end - start);
-      const showWatermark = tier !== 'vip';
+      // Watermark: VIP always clean. Free/pro skip it only after a verified
+      // 300-coin server purchase.
+      let showWatermark = tier !== 'vip';
+      if (showWatermark && removeWatermark) {
+        const token = await getAccessToken();
+        if (token) {
+          const res = await fetch(`${supabaseUrl}/functions/v1/shorts-purchase-watermark-removal`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}`, Apikey: supabaseAnonKey, 'Content-Type': 'application/json' },
+            body: '{}',
+          });
+          const body = await res.json().catch(() => null);
+          if (res.ok && body?.ok && body?.watermarkRemoved) {
+            showWatermark = false;
+            setRemoveWatermark(false);
+            await refreshProfileSafe();
+            notify(lang === 'bn' ? '৩০০ কয়েনে ওয়াটারমার্ক সরানো হয়েছে।' : 'Watermark removed for 300 coins.', 'success');
+          } else {
+            setRemoveWatermark(false);
+            notify(body?.message || 'Watermark removal failed — exporting with watermark.', 'error');
+          }
+        }
+      }
       const { family, weight } = resolveFont(studio, customFonts);
 
       // Ensure the active font is ready before canvas rendering.
