@@ -18,9 +18,9 @@ const MODELS = [GEMINI_MODEL];
 const TIMEOUT_MS = 90_000;
 const MAX_INLINE_BYTES = 15 * 1024 * 1024;
 
-const BENGALI_FONTS = ["Hind Siliguri", "Noto Sans Bengali", "Anek Bangla", "Tiro Bangla", "Baloo Da 2", "Galada"];
-const ENGLISH_FONTS = ["Inter", "Poppins", "Montserrat", "Bebas Neue", "Anton", "Oswald", "Playfair Display", "Roboto Condensed"];
-const VISUAL_STYLES = ["bold_pop", "karaoke", "boxed_pill", "neon_glow", "clean_minimal", "thick_outline", "gradient_accent", "cinema", "dark_glass", "yellow_impact", "two_tone_shadow"];
+const BENGALI_FONTS = ["Hind Siliguri", "Noto Sans Bengali", "Noto Serif Bengali", "Anek Bangla", "Tiro Bangla", "Baloo Da 2", "Galada", "Mina", "Atma", "Alkatra"];
+const ENGLISH_FONTS = ["Inter", "Poppins", "Montserrat", "Bebas Neue", "Anton", "Oswald", "Playfair Display", "Roboto Condensed", "Plus Jakarta Sans", "Raleway", "Merriweather", "Barlow Condensed", "Teko", "Archivo Black", "Space Grotesk", "DM Sans", "Outfit", "Syne", "Permanent Marker", "Pacifico"];
+const VISUAL_STYLES = ["bold_pop", "karaoke", "boxed_pill", "neon_glow", "clean_minimal", "thick_outline", "gradient_accent", "cinema", "dark_glass", "yellow_impact", "two_tone_shadow", "sticker_badge"];
 const ANIMATIONS = ["pop_bounce", "karaoke_words", "slide_up", "slide_left", "typewriter", "fade", "scale_zoom", "blur_reveal", "elastic_spring", "line_wipe"];
 
 const PROMPT = `You are a caption-style analyzer for short-form videos. Watch the attached reference video (up to 45 seconds) and identify its caption/typography style.
@@ -44,6 +44,7 @@ Style guide:
 - dark_glass = frosted dark translucent card behind text
 - yellow_impact = yellow text with dark outline
 - two_tone_shadow = colored offset shadow behind white text
+- sticker_badge = dark text on a bright white rounded sticker/badge
 
 Respond with ONLY a JSON object, no markdown fences:
 {"matched_language":"bn|en","matched_font":"<exact font name>","matched_visual_style":"<exact style id>","matched_animation":"<exact animation id>","primary_color":"#rrggbb","highlight_color":"#rrggbb","background_color":"#rrggbb or none","caption_position":"top|center|bottom","words_per_line":<2-6>,"pacing":"fast|medium|slow","zoom_rhythm":"none|subtle_punch_in|dynamic","summary":"<1-2 line description>"}`;

@@ -407,3 +407,53 @@ function highlightGlow(ctx: CanvasRenderingContext2D, text: string, x: number, y
     ? ctx.fillStyle
     : '#22d3ee';
 }
+
+// ---------- saved presets (caption_studio_presets) ----------
+// RLS scopes every row to auth.uid(); the table's user_id column defaults to
+// auth.uid() so inserts omit it.
+
+import { supabase } from '@/lib/supabase';
+
+export type CaptionPreset = {
+  id: string;
+  name: string;
+  config: CaptionStudioConfig;
+  created_at: string;
+};
+
+export async function listCaptionPresets(): Promise<CaptionPreset[]> {
+  const { data, error } = await supabase
+    .from('caption_studio_presets')
+    .select('id, name, config, created_at')
+    .order('created_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((r: { id: string; name: string; config: unknown; created_at: string }) => ({
+    id: r.id,
+    name: r.name,
+    config: { ...DEFAULT_STUDIO, ...(r.config as Partial<CaptionStudioConfig>) },
+    created_at: r.created_at,
+  }));
+}
+
+export async function saveCaptionPreset(name: string, config: CaptionStudioConfig): Promise<CaptionPreset> {
+  const { data, error } = await supabase
+    .from('caption_studio_presets')
+    .insert({ name: name.trim(), config })
+    .select('id, name, config, created_at')
+    .single();
+  if (error) throw new Error(error.message);
+  return {
+    id: data.id,
+    name: data.name,
+    config: { ...DEFAULT_STUDIO, ...(data.config as Partial<CaptionStudioConfig>) },
+    created_at: data.created_at,
+  };
+}
+
+export async function deleteCaptionPreset(id: string): Promise<void> {
+  const { error } = await supabase
+    .from('caption_studio_presets')
+    .delete()
+    .eq('id', id);
+  if (error) throw new Error(error.message);
+}
