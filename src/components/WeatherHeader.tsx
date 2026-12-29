@@ -1,7 +1,7 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { useState, useEffect } from 'react';
-import { Snowflake, CloudRain, Cloud, Sun, Flame, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
-import { useClock, useWeather, greetingKey } from '@/lib/weather';
+import { Snowflake, CloudRain, Cloud, Sun, Flame, ChevronLeft, ChevronRight, RefreshCw, Moon, MapPin, Crosshair, Search, X } from 'lucide-react';
+import { useClock, useWeather, greetingKey, fetchForecast, searchCity, cacheCoords, type ForecastDay, type WeatherCondition } from '@/lib/weather';
 import { useApp } from '@/lib/AppContext';
 import { useDailyAiContent } from '@/lib/useDailyAiContent';
 
@@ -16,15 +16,17 @@ export function WeatherHeader() {
   const [icon, setIcon] = useState(<Sun size={28} />);
   const [carouselTab, setCarouselTab] = useState<0 | 1>(0);
   const [dragStart, setDragStart] = useState<number | null>(null);
+  const [showForecast, setShowForecast] = useState(false);
 
-  // ---- Weather icon ----
+  // ---- Weather icon (day/night aware) ----
   useEffect(() => {
-    const icons: Record<string, JSX.Element> = {
+    const icons: Record<WeatherCondition, JSX.Element> = {
       sunny: <Sun size={28} className="text-amber-400" />,
       hot: <Flame size={28} className="text-orange-500" />,
       rainy: <CloudRain size={28} className="text-blue-400" />,
       cloudy: <Cloud size={28} className="text-gray-400" />,
       snowy: <Snowflake size={28} className="text-sky-200" />,
+      clearNight: <Moon size={28} className="text-indigo-200" />,
     };
     setIcon(icons[weather.condition] ?? <Sun size={28} />);
   }, [weather.condition]);
@@ -70,9 +72,11 @@ export function WeatherHeader() {
               {now.toLocaleTimeString(lang === 'bn' ? 'bn-BD' : 'en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
             </p>
           </div>
-          <div
-            className="flex items-center gap-2 rounded-xl px-4 py-2"
+          <button
+            onClick={() => setShowForecast(true)}
+            className="flex items-center gap-2 rounded-xl px-4 py-2 transition hover:brightness-110 active:scale-95"
             style={{ background: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(10px)', border: '1px solid var(--neon-border)' }}
+            title={lang === 'bn' ? '৭ দিনের আবহাওয়া দেখো' : 'View 7-day forecast'}
           >
             {icon}
             <div className="text-right">
@@ -81,9 +85,12 @@ export function WeatherHeader() {
               </p>
               <p className="text-xs neon-muted flex items-center justify-end gap-1">
                 {t(weather.condition as any)}
+                {weather.source === 'ip' && (
+                  <MapPin size={11} className="opacity-60" title={lang === 'bn' ? 'আনুমানিক অবস্থান (IP)' : 'Approximate location (IP)'} />
+                )}
                 {(weather.stale || !weather.city) && !weather.refreshing && (
                   <button
-                    onClick={weather.refresh}
+                    onClick={(e) => { e.stopPropagation(); weather.refresh(); }}
                     className="inline-flex items-center opacity-60 hover:opacity-100 transition"
                     title={lang === 'bn' ? 'আবার চেষ্টা করো' : 'Retry location & weather'}
                   >
@@ -93,7 +100,7 @@ export function WeatherHeader() {
                 {weather.refreshing && <RefreshCw size={11} className="animate-spin" />}
               </p>
             </div>
-          </div>
+          </button>
         </div>
 
         {/* ===== DUAL AI CAROUSEL ===== */}
@@ -182,8 +189,200 @@ export function WeatherHeader() {
           </div>
         </div>
       </div>
+
+      <ForecastModal open={showForecast} onClose={() => setShowForecast(false)} weather={weather} lang={lang} t={t} />
     </div>
   );
+}
+
+// ===== 7-DAY FORECAST MODAL =====
+function ForecastModal({ open, onClose, weather, lang, t }: {
+  open: boolean;
+  onClose: () => void;
+  weather: ReturnType<typeof useWeather>;
+  lang: 'bn' | 'en';
+  t: (key: any) => string;
+}) {
+  const [days, setDays] = useState<ForecastDay[] | null>(null);
+  const [error, setError] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [cityQuery, setCityQuery] = useState('');
+  const [cityResults, setCityResults] = useState<{ name: string; lat: number; lon: number }[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [showCitySearch, setShowCitySearch] = useState(false);
+
+  const load = async () => {
+    const coords = cacheCoords();
+    if (!coords) { setError(true); return; }
+    setLoading(true);
+    setError(false);
+    try {
+      setDays(await fetchForecast(coords.lat, coords.lon));
+    } catch {
+      setError(true);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (open) load();
+  }, [open]);
+
+  const runCitySearch = async () => {
+    if (!cityQuery.trim()) return;
+    setSearching(true);
+    try {
+      setCityResults(await searchCity(cityQuery));
+    } catch {
+      setCityResults([]);
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const dayLabel = (dateStr: string) => {
+    const d = new Date(dateStr + 'T12:00:00');
+    return d.toLocaleDateString(lang === 'bn' ? 'bn-BD' : 'en-US', { weekday: 'long', day: 'numeric', month: 'short' });
+  };
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          style={{ background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(6px)' }}
+          onClick={onClose}
+        >
+          <motion.div
+            className="w-full max-w-md rounded-2xl overflow-hidden"
+            initial={{ scale: 0.92, y: 20 }}
+            animate={{ scale: 1, y: 0 }}
+            exit={{ scale: 0.92, y: 20 }}
+            onClick={(e) => e.stopPropagation()}
+            style={{ background: '#0f172a', border: '1px solid var(--neon-border, rgba(255,255,255,0.1))' }}
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
+              <div className="flex items-center gap-2">
+                <MapPin size={16} className="text-amber-400" />
+                <p className="text-sm font-semibold text-white">
+                  {weather.city || (lang === 'bn' ? 'আপনার এলাকা' : 'Your area')}
+                </p>
+                {weather.source === 'ip' && (
+                  <span className="text-[10px] text-slate-400">({lang === 'bn' ? 'আনুমানিক' : 'approximate'})</span>
+                )}
+              </div>
+              <button onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition">
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="px-4 py-2 border-b border-white/10 flex items-center justify-between">
+              <p className="text-xs text-slate-400">{lang === 'bn' ? '৭ দিনের পূর্বাভাস' : '7-day forecast'}</p>
+              <div className="flex gap-1.5">
+                <button
+                  onClick={() => setShowCitySearch((v) => !v)}
+                  className="flex items-center gap-1 text-[11px] text-amber-300 hover:text-amber-200 transition px-2 py-1 rounded-lg hover:bg-white/5"
+                >
+                  <Search size={12} /> {lang === 'bn' ? 'শহর বদলাও' : 'Change city'}
+                </button>
+                <button onClick={load} disabled={loading} className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition disabled:opacity-40">
+                  <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
+                </button>
+              </div>
+            </div>
+
+            {showCitySearch && (
+              <div className="px-4 py-3 border-b border-white/10 space-y-2">
+                <div className="flex gap-2">
+                  <input
+                    value={cityQuery}
+                    onChange={(e) => setCityQuery(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && runCitySearch()}
+                    placeholder={lang === 'bn' ? 'শহরের নাম লেখো...' : 'Type a city name...'}
+                    className="flex-1 bg-slate-800 border border-white/10 rounded-xl px-3 py-2 text-white text-sm outline-none focus:border-amber-400/50"
+                  />
+                  <button onClick={runCitySearch} disabled={searching} className="px-3 py-2 rounded-xl bg-amber-500 text-white text-xs font-medium disabled:opacity-50">
+                    {searching ? '...' : (lang === 'bn' ? 'খোঁজো' : 'Search')}
+                  </button>
+                </div>
+                {cityResults.length > 0 && (
+                  <div className="space-y-1 max-h-40 overflow-y-auto">
+                    {cityResults.map((r, i) => (
+                      <button
+                        key={i}
+                        onClick={() => { weather.setManualCity(r.name, r.lat, r.lon); setShowCitySearch(false); setCityResults([]); setCityQuery(''); }}
+                        className="w-full text-left px-3 py-2 rounded-lg text-sm text-slate-200 hover:bg-white/10 transition flex items-center gap-2"
+                      >
+                        <MapPin size={12} className="text-amber-400 shrink-0" /> {r.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {cityQuery.trim() && !searching && cityResults.length === 0 && (
+                  <p className="text-[11px] text-slate-500">{lang === 'bn' ? 'কিছু পাওয়া যায়নি।' : 'No matches found.'}</p>
+                )}
+              </div>
+            )}
+
+            <div className="max-h-[60vh] overflow-y-auto">
+              {loading && <div className="py-10 text-center text-sm text-slate-400 animate-pulse">...</div>}
+              {!loading && error && (
+                <div className="py-10 text-center space-y-2">
+                  <p className="text-sm text-slate-400">{lang === 'bn' ? 'পূর্বাভাস লোড করা যায়নি।' : 'Could not load the forecast.'}</p>
+                  <button onClick={load} className="text-xs text-amber-300 hover:text-amber-200 underline">{lang === 'bn' ? 'আবার চেষ্টা করো' : 'Try again'}</button>
+                </div>
+              )}
+              {!loading && !error && days && (
+                <div className="divide-y divide-white/5">
+                  {days.map((d, i) => (
+                    <div key={d.date} className="flex items-center justify-between px-4 py-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <ForecastIcon condition={d.condition} />
+                        <div>
+                          <p className="text-sm text-white font-medium">{i === 0 ? (lang === 'bn' ? 'আজ' : 'Today') : dayLabel(d.date)}</p>
+                          <p className="text-[11px] text-slate-400">{t(d.condition as any)}</p>
+                        </div>
+                      </div>
+                      <p className="text-sm text-slate-300 tabular-nums shrink-0 ml-2">
+                        <span className="font-bold text-white">{d.tempMax}°</span> / {d.tempMin}°
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {weather.source === 'ip' && (
+              <div className="px-4 py-2.5 border-t border-white/10 bg-amber-500/5 flex items-center gap-2">
+                <Crosshair size={12} className="text-amber-400 shrink-0" />
+                <p className="text-[10px] text-slate-400 leading-relaxed">
+                  {lang === 'bn'
+                    ? 'অবস্থানটি IP থেকে অনুমান করা — ভুল হলে উপরের “শহর বদলাও” ব্যবহার করো।'
+                    : 'Location estimated from IP — if it\'s wrong, use “Change city” above.'}
+                </p>
+              </div>
+            )}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+function ForecastIcon({ condition }: { condition: WeatherCondition }) {
+  const icons: Record<WeatherCondition, JSX.Element> = {
+    sunny: <Sun size={22} className="text-amber-400" />,
+    hot: <Flame size={22} className="text-orange-500" />,
+    rainy: <CloudRain size={22} className="text-blue-400" />,
+    cloudy: <Cloud size={22} className="text-gray-400" />,
+    snowy: <Snowflake size={22} className="text-sky-200" />,
+    clearNight: <Moon size={22} className="text-indigo-200" />,
+  };
+  return <>{icons[condition] || icons.cloudy}</>;
 }
 
 // ===== 3D ATMOSPHERIC EFFECTS =====
